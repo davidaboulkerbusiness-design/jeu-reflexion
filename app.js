@@ -91,15 +91,19 @@
     });
     $('levels').innerHTML = html;
     $('total-stars').textContent = total;
+    var target = document.querySelector('.lv[data-level="' + (lastPlayed >= 0 ? lastPlayed : firstOpen) + '"]');
+    if (target && (lastPlayed > 9 || (lastPlayed < 0 && firstOpen > 9))) target.scrollIntoView({ block: 'center' });
+    else window.scrollTo(0, 0);
   }
   function dots(n) { var s = ''; for (var i = 0; i < 3; i++) s += '<i' + (i < n ? ' class="on"' : '') + '></i>'; return s; }
 
   /* ---------- Partie ---------- */
+  var lastPlayed = -1;
   var cur = -1, L = null, state = null, history = [], cells = [], stoneEls = [], anim = null, hintEl = null;
 
   function startLevel(idx) {
     cancelAnim();
-    cur = idx; var lv = LEVELS[idx];
+    cur = idx; lastPlayed = idx; var lv = LEVELS[idx];
     L = E.parse(lv.rows); state = L.init; history = [];
     $('home').hidden = true; $('game').hidden = false; $('win').hidden = true;
     $('lvl-name').textContent = 'Niveau ' + lv.id;
@@ -108,6 +112,7 @@
     $('min').textContent = lv.min;
     buildBoard(); render(); say('');
     window.scrollTo(0, 0);
+    if (idx === 0 && !save.best[lv.id]) { arrow(lv.sol[0]); say('Glisse le doigt vers la droite, n\u2019importe où.'); }
   }
 
   function buildBoard() {
@@ -141,10 +146,17 @@
       stoneEls[i].classList.toggle('ease', !!ease);
       place(stoneEls[i], p % L.w, (p / L.w) | 0);
     });
-    var lv = LEVELS[cur];
-    $('moves').textContent = history.length;
+    counter();
+  }
+  // Compteur de coups, étoiles encore à portée, record.
+  function counter() {
+    var lv = LEVELS[cur], n = history.length, st = E.stars(Math.max(n, lv.min), lv.min);
+    $('moves').textContent = n;
+    $('moves-word').textContent = n > 1 ? 'coups' : 'coup';
+    $('live-stars').innerHTML = dots(st);
+    $('live-stars').setAttribute('aria-label', st + (st > 1 ? ' étoiles encore possibles' : ' étoile encore possible'));
     $('best').textContent = save.best[lv.id] ? 'record ' + save.best[lv.id] : '';
-    document.querySelector('[data-act=undo]').disabled = history.length === 0;
+    document.querySelector('[data-act=undo]').disabled = n === 0;
   }
   function say(t) { $('msg').textContent = t; }
   function clearHint() { if (hintEl) { hintEl.remove(); hintEl = null; } }
@@ -166,8 +178,7 @@
     }
     history.push(state);
     var paths = ns.paths; state = { stones: ns.stones, lamps: ns.lamps, broken: ns.broken };
-    $('moves').textContent = history.length;
-    document.querySelector('[data-act=undo]').disabled = false;
+    counter();
     animate(paths);
   }
 
@@ -218,11 +229,14 @@
   function finish() {
     var lv = LEVELS[cur], n = history.length, st = E.stars(n, lv.min);
     if (!save.best[lv.id] || n < save.best[lv.id]) { save.best[lv.id] = n; persist(); }
-    $('best').textContent = 'record ' + save.best[lv.id];
+    counter();
     $('win-stars').innerHTML = dots(st);
     $('win-text').textContent = n + (n > 1 ? ' coups' : ' coup') + ' · ' +
       (n <= lv.min ? 'le minimum, parfait' : 'minimum ' + lv.min);
-    var last = cur === LEVELS.length - 1;
+    var last = cur === LEVELS.length - 1, total = 0;
+    LEVELS.forEach(function (l) { total += starsOf(l); });
+    $('win-title').textContent = last ? 'Dernier niveau réussi' : 'Niveau réussi';
+    if (last) $('win-text').textContent += ' · ' + total + ' étoiles sur 120';
     $('next-btn').textContent = last ? 'Niveaux' : 'Suivant';
     setTimeout(function () { if (cur >= 0 && E.won(L, state)) { $('win').hidden = false; sfx.win(); } }, 380);
   }
@@ -242,14 +256,19 @@
     cancelAnim(); clearHint();
     var res = E.solve(L, state, 300000);
     if (!res || !res.moves) { say('Impasse. Annule un coup ou recommence.'); return; }
-    var dir = res.moves[0], d = E.DIRS[dir], rot = { R: 0, D: 90, L: 180, U: 270 }[dir];
+    var dir = res.moves[0];
+    arrow(dir);
+    say('Indice : glisse ' + DIR_NAME[dir] + '. Encore ' + res.moves.length + (res.moves.length > 1 ? ' coups.' : ' coup.'));
+    tone(880, 0.12, 0.03, 'sine');
+  }
+  function arrow(dir) {
+    clearHint();
+    var d = E.DIRS[dir], rot = { R: 0, D: 90, L: 180, U: 270 }[dir];
     hintEl = document.createElement('div'); hintEl.id = 'hint-arrow';
     hintEl.style.setProperty('--dx', d[0]); hintEl.style.setProperty('--dy', d[1]);
     hintEl.innerHTML = '<svg viewBox="0 0 24 24" style="rotate:' + rot + 'deg"><path d="M4 12h15M13 6l6 6-6 6"/></svg>';
     hintEl.dataset.dir = dir;
     $('board').appendChild(hintEl);
-    say('Indice : glisse ' + DIR_NAME[dir] + '. Encore ' + res.moves.length + (res.moves.length > 1 ? ' coups.' : ' coup.'));
-    tone(880, 0.12, 0.03, 'sine');
   }
   function next() {
     if (cur < LEVELS.length - 1 && unlocked(cur + 1)) startLevel(cur + 1); else { cur = -1; showHome(); }

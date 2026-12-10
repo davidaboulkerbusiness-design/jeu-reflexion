@@ -25,8 +25,8 @@ const GROUPS = [
     null,
     S(4, 4, [2, 2], { lamps: [3, 4] }),
     S(4, 4, [3, 3], { lamps: [4, 5] }),
-    S(5, 5, [3, 4], { lamps: [5, 6], walls: [1, 2] }),
-    S(5, 5, [4, 5], { lamps: [5, 7], walls: [1, 2] }),
+    S(5, 4, [4, 4], { lamps: [5, 6] }),
+    S(5, 5, [5, 5], { lamps: [6, 8] }),
   ],
   [ // 2. Murs, et lampes qui se rallument
     S(5, 5, [4, 4], { walls: [3, 5], lamps: [4, 6] }),
@@ -125,8 +125,22 @@ function analyse(L, sol) {
   return a;
 }
 
+// Part des parties jouées au hasard qui gagnent : un bon niveau ne se résout pas par chance.
+function luck(L, m) {
+  let win = 0;
+  for (let t = 0; t < 300; t++) {
+    let s = L.init;
+    for (let i = 0; i < m * 4; i++) {
+      const n = E.move(L, s, E.DIR_KEYS[(Math.random() * 4) | 0]);
+      if (n) s = n;
+      if (E.won(L, s)) { win++; break; }
+    }
+  }
+  return win / 300;
+}
+
 function build(gi, si, c) {
-  const r = rng(1000 * gi + 17 * si + 7);
+  const r = rng(Math.imul(gi * 40 + si + 1, 2654435761) ^ 0x5bd1e995);
   const budget = (gi >= 4 ? 9000 : 4000), t0 = Date.now();
   let best = null, tries = 0;
   while (Date.now() - t0 < budget) {
@@ -146,7 +160,9 @@ function build(gi, si, c) {
     // Le premier coup ne doit pas être évident : on préfère plusieurs départs possibles.
     const starts = E.DIR_KEYS.filter((d) => E.move(L, L.init, d)).length;
     const score = Math.min(m, c.min[1]) * 100 + a.extra * 6 + a.twice * 4 + starts * 3 + Math.min(20, res.states / 500);
-    if (!best || score > best.score) best = { rows, min: m, sol: res.moves, score, states: res.states };
+    let score2 = score;
+    if (!best || score > best.score - 60) score2 -= luck(L, m) * 200; else continue;
+    if (!best || score2 > best.score) best = { rows, min: m, sol: res.moves, score: score2, states: res.states };
   }
   if (!best) throw new Error('Aucun candidat pour ' + gi + '.' + si);
   console.log(`g${gi + 1} n${si + 1} : min ${best.min} (visé ${c.min}) états ${best.states} essais ${tries}`);

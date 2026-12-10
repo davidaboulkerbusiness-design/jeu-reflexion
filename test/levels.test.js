@@ -31,7 +31,8 @@ for (const lv of LEVELS) {
 test('chaque groupe introduit son idée', () => {
   const has = (lv, re) => re.test(lv.rows.join(''));
   const by = (g) => LEVELS.filter((l) => l.g === g);
-  assert.ok(by(1).slice(0, 3).every((l) => !has(l, /[#OxfAB]/)), 'groupe 1 : rien que des lampes');
+  assert.ok(by(1).every((l) => !has(l, /[^.@o]/)), 'groupe 1 : rien que des lampes, pas même un mur');
+  assert.ok(by(2).every((l) => !has(l, /[OxfAB]/)), 'groupe 2 : seulement des murs en plus');
   assert.ok(by(2).every((l) => has(l, /#/)));
   assert.ok(by(3).every((l) => has(l, /O/)));
   assert.ok(by(4).every((l) => has(l, /x/)));
@@ -63,4 +64,15 @@ test('règles : portail, ancre, verre, deux pierres', () => {
   assert.strictEqual(E.move(L, s, 'L'), null, 'le verre brisé bloque le retour');
   L = E.parse(['@.@.']);
   assert.deepStrictEqual(E.move(L, L.init, 'R').stones, [2, 3]);
+});
+
+test('aucun niveau n’est la copie d’un autre', () => {
+  for (let i = 0; i < LEVELS.length; i++) for (let j = i + 1; j < LEVELS.length; j++) {
+    const a = LEVELS[i].rows.join(''), b = LEVELS[j].rows.join('');
+    if (a.length !== b.length || LEVELS[i].rows.length !== LEVELS[j].rows.length) continue;
+    let same = 0;
+    for (let k = 0; k < a.length; k++) if (a[k] === b[k] && a[k] !== '.') same++;
+    const marks = Math.max(a.replace(/\./g, '').length, b.replace(/\./g, '').length);
+    assert.ok(same / marks < 0.6, `niveaux ${LEVELS[i].id} et ${LEVELS[j].id} trop semblables`);
+  }
 });

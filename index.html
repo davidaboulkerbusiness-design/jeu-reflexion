@@ -29,7 +29,7 @@
   </header>
   <p class="total"><span id="total-stars">0</span> / 120 étoiles</p>
   <div id="levels"></div>
-  <footer class="foot">Fonctionne hors ligne. Ta progression reste sur cet appareil.</footer>
+  <footer class="foot">Chaque niveau réussi en ouvre un nouveau.<br>Fonctionne hors ligne, ta progression reste sur cet appareil.</footer>
 </main>
 
 <main id="game" class="screen" hidden>
@@ -48,9 +48,10 @@
   </header>
   <p id="rule" class="rule"></p>
   <div class="counter">
-    <span><b id="moves">0</b> coups</span>
+    <span><b id="moves">0</b> <span id="moves-word">coups</span></span>
     <span class="dot">·</span>
     <span>minimum <b id="min">0</b></span>
+    <span class="stars" id="live-stars" role="img"></span>
     <span class="dot">·</span>
     <span id="best" class="best"></span>
   </div>
@@ -66,7 +67,7 @@
   <div id="win" class="win" hidden>
     <div class="card">
       <div id="win-stars" class="stars big"></div>
-      <h2>Niveau réussi</h2>
+      <h2 id="win-title">Niveau réussi</h2>
       <p id="win-text"></p>
       <div class="row">
         <button data-act="restart" class="ghost">Rejouer</button>
