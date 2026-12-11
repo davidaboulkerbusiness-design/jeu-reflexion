@@ -2,80 +2,80 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sillage</title>
-<meta name="description" content="Sillage, un jeu de réflexion minimaliste : glisse la pierre, allume toutes les lampes.">
-<meta name="theme-color" content="#f3efe6">
+<meta name="description" content="Sillage, un jeu de réflexion minimaliste : glisse la pierre, allume toutes les lanternes.">
+<meta name="theme-color" content="#0f1226">
+<meta name="color-scheme" content="dark light">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Sillage">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
+<script>
+/* Le thème est posé avant le premier affichage, pour éviter tout éclair de mauvaise couleur. */
+(function () {
+  var t = 'auto';
+  try { t = (JSON.parse(localStorage.getItem('sillage.v2')) || {}).theme || 'auto'; } catch (e) {}
+  if (t === 'auto') t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+})();
+</script>
 </head>
 <body>
-<main id="home" class="screen">
-  <header class="top">
-    <div>
-      <h1>Sillage</h1>
-      <p class="sub">Glisse la pierre. Allume toutes les lampes.</p>
-    </div>
-    <div class="tools">
-      <button class="icon" data-act="sound" aria-label="Sons"></button>
-      <button class="icon" data-act="theme" aria-label="Thème"></button>
-    </div>
-  </header>
-  <p class="total"><span id="total-stars">0</span> / 120 étoiles</p>
-  <div id="levels"></div>
-  <footer class="foot">Chaque niveau réussi en ouvre un nouveau.<br>Fonctionne hors ligne, ta progression reste sur cet appareil.</footer>
-</main>
+<div id="app">
+  <main id="home" class="screen" aria-label="Accueil">
+    <header class="hbar">
+      <button class="icon" data-act="stats" aria-label="Progression"></button>
+      <button class="icon" data-act="settings" aria-label="Réglages"></button>
+    </header>
+    <section class="hero">
+      <h1 class="wordmark">Sillage</h1>
+      <p class="tagline">Glisse la pierre. Allume toutes les lanternes.</p>
+    </section>
+    <div id="home-main"></div>
+    <div id="chapters"></div>
+    <footer class="foot">Fonctionne hors ligne. Ta progression reste sur cet appareil.</footer>
+  </main>
 
-<main id="game" class="screen" hidden>
-  <header class="top">
-    <button class="icon" data-act="home" aria-label="Retour aux niveaux">
-      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
-    </button>
-    <div class="title">
-      <strong id="lvl-name">Niveau 1</strong>
-      <span id="lvl-group">Allumer</span>
-    </div>
-    <div class="tools">
-      <button class="icon" data-act="sound" aria-label="Sons"></button>
-      <button class="icon" data-act="theme" aria-label="Thème"></button>
-    </div>
-  </header>
-  <p id="rule" class="rule"></p>
-  <div class="counter">
-    <span><b id="moves">0</b> <span id="moves-word">coups</span></span>
-    <span class="dot">·</span>
-    <span>minimum <b id="min">0</b></span>
-    <span class="stars" id="live-stars" role="img"></span>
-    <span class="dot">·</span>
-    <span id="best" class="best"></span>
-  </div>
-  <div id="stage">
-    <div id="board" aria-label="Plateau de jeu"></div>
-  </div>
-  <p id="msg" class="msg" aria-live="polite"></p>
-  <nav class="bar">
-    <button data-act="undo"><svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12"/></svg><span>Annuler</span></button>
-    <button data-act="restart"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/></svg><span>Recommencer</span></button>
-    <button data-act="hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.700 1-2.500A6 6 0 0 0 12 3z"/></svg><span>Indice</span></button>
-  </nav>
-  <div id="win" class="win" hidden>
-    <div class="card">
-      <div id="win-stars" class="stars big"></div>
-      <h2 id="win-title">Niveau réussi</h2>
-      <p id="win-text"></p>
-      <div class="row">
-        <button data-act="restart" class="ghost">Rejouer</button>
-        <button data-act="next" class="primary" id="next-btn">Suivant</button>
+  <main id="game" class="screen" hidden aria-label="Partie">
+    <header class="gbar">
+      <button class="icon" data-act="home" aria-label="Retour aux niveaux"></button>
+      <div class="gtitle">
+        <span id="lvl-group">Allumer</span>
+        <strong id="lvl-name">Niveau 1</strong>
       </div>
+      <button class="icon" data-act="settings" aria-label="Réglages"></button>
+    </header>
+    <div class="score" aria-hidden="true">
+      <div class="stat"><span>Coups</span><b id="moves">0</b></div>
+      <div class="stars" id="live-stars"></div>
+      <div class="stat"><span>Parfait</span><b id="min">0</b></div>
     </div>
-  </div>
-</main>
+    <div id="stage" class="stage">
+      <div id="board" class="board" role="application" aria-label="Plateau de jeu. Glisse ou utilise les flèches."></div>
+    </div>
+    <p id="msg" class="msg"></p>
+    <nav class="bar" aria-label="Actions">
+      <button data-act="undo" aria-label="Annuler le dernier coup"><i></i><span>Annuler</span></button>
+      <button data-act="restart" aria-label="Recommencer le niveau"><i></i><span>Recommencer</span></button>
+      <button data-act="hint" aria-label="Montrer un indice"><i></i><span>Indice</span></button>
+    </nav>
+  </main>
+</div>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-back" data-act="close-sheet"></div>
+  <section class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">
+    <div id="sheet-body"></div>
+  </section>
+</div>
+
+<p id="live" class="sr" aria-live="polite"></p>
 
 <script src="engine.js"></script>
 <script src="levels.js"></script>
