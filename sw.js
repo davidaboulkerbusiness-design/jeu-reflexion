@@ -1,6 +1,6 @@
 /* Sillage : service worker. Tout le jeu est mis en cache pour jouer hors ligne. */
-const CACHE = 'sillage-v2';
-const FILES = ['./', 'index.html', 'style.css', 'engine.js', 'levels.js', 'app.js',
+const CACHE = 'sillage-v3';
+const FILES = ['./', 'index.html', 'style.css', 'engine.js', 'levels.js', 'fx.js', 'audio.js', 'haptics.js', 'app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

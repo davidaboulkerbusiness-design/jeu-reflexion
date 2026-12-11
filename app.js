@@ -45,47 +45,22 @@
     var bg = getComputedStyle(doc).getPropertyValue('--bg1').trim();
     var meta = document.querySelector('meta[name=theme-color]');
     if (meta && bg) meta.content = bg;
+    if (typeof game !== 'undefined' && game && game.fx) { game.fx.theme(); game.fx.enabled = !calm(); }
   }
   function setHue(g) { doc.style.setProperty('--h', HUES[(g - 1) % HUES.length]); applyTheme(); }
   if (mqLight.addEventListener) { mqLight.addEventListener('change', applyTheme); mqMotion.addEventListener('change', applyTheme); }
 
-  /* ---------- Sons (provisoires) ---------- */
-  var ac = null;
-  function audio() {
-    if (!save.sound) return null;
-    try {
-      if (!ac) { var C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ac = new C(); }
-      if (ac.state === 'suspended') ac.resume();
-    } catch (e) { return null; }
-    return ac;
-  }
-  function tone(freq, dur, vol, type, delay) {
-    var a = audio(); if (!a) return;
-    var t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain();
-    o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
-  }
-  var SCALE = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760, 2093, 2349, 2637];
-  var Sound = {
-    unlock: audio,
-    lamp: function (on, n) { if (on) tone(SCALE[Math.min(n, SCALE.length - 1)], 0.22, 0.05); else tone(294, 0.16, 0.04); },
-    stop: function () { tone(110, 0.09, 0.05, 'triangle'); },
-    bump: function () { tone(82, 0.08, 0.045, 'triangle'); },
-    warp: function () { tone(740, 0.18, 0.03); tone(1110, 0.2, 0.02, 'sine', 0.05); },
-    crack: function () { tone(190, 0.07, 0.03, 'square'); },
-    undo: function () { tone(392, 0.08, 0.03); },
-    tap: function () { tone(660, 0.05, 0.02); },
-    win: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.5, 0.05, 'sine', i * 0.09); }); }
-  };
+  /* ---------- Sons et retours tactiles ---------- */
+  var Sound = window.SillageSound, Haptic = window.SillageHaptics;
+  function applyFeel() { Sound.set(save.sound); Haptic.set(save.haptics); }
 
   /* ---------- Plateau : composant réutilisable ---------- */
   function Board(el, opts) {
     this.el = el; this.opts = opts || {};
     this.cells = []; this.stones = []; this.anim = null; this.history = [];
+    this.fx = window.SillageFX ? new window.SillageFX() : null;
   }
+  var PORTAL_RGB = { A: '183,155,255', B: '79,224,204' };
   Board.prototype.load = function (rows, state, history) {
     this.cancel();
     var L = this.L = E.parse(rows), el = this.el, self = this;
@@ -108,6 +83,7 @@
       s.innerHTML = '<i class="shadow"></i><i class="body"></i>';
       el.appendChild(s); self.stones.push(s);
     });
+    if (this.fx) this.fx.clear();
     this.layout(); this.render();
   };
   // La taille des cases s'adapte à la place disponible.
@@ -119,6 +95,7 @@
     this.c = c;
     this.el.style.width = c * L.w + 'px'; this.el.style.height = c * L.h + 'px';
     this.el.style.setProperty('--c', c + 'px');
+    if (this.fx) { this.fx.enabled = !calm(); this.fx.attach(this.el, c, L.w, L.h); }
     this.place();
   };
   Board.prototype.put = function (el, x, y, sx, sy) {
@@ -141,25 +118,48 @@
   };
   Board.prototype.lit = function (s) { var n = 0, v = (s || this.state).lamps; while (v) { n += v & 1; v >>>= 1; } return n; };
   Board.prototype.cancel = function () {
+    this.queue = [];
     if (!this.anim) return;
-    cancelAnimationFrame(this.anim.raf); var done = this.anim.done; this.anim = null; done();
+    cancelAnimationFrame(this.anim.raf); var done = this.anim.done; this.anim = null; done(true);
   };
   Board.prototype.hook = function (name, a, b, c) { if (this.opts[name]) return this.opts[name](a, b, c); };
+  /* Un geste. Si une glissade est en cours, il attend son tour et la glissade s'accélère :
+     on peut enchaîner les coups sans que le jeu en perde un. */
   Board.prototype.move = function (dir) {
-    this.cancel();
-    var ns = E.move(this.L, this.state, dir, true);
-    if (!ns) {
-      var d = E.DIRS[dir], el = this.el;
-      el.style.setProperty('--nx', d[0] * 6 + 'px'); el.style.setProperty('--ny', d[1] * 6 + 'px');
-      el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge');
-      this.hook('onBump', dir);
-      return false;
+    if (this.anim) {
+      if (!this.queue) this.queue = [];
+      if (this.queue.length < 3) this.queue.push(dir);
+      this.anim.speed = 3;
+      return true;
     }
+    var ns = E.move(this.L, this.state, dir, true);
+    if (!ns) { this.bump(dir); return false; }
     this.history.push(this.state);
     this.state = { stones: ns.stones, lamps: ns.lamps, broken: ns.broken };
     this.hook('onMove', dir);
     this.animate(ns.paths, dir);
     return true;
+  };
+  // Coup impossible : la pierre s'écrase un instant contre l'obstacle.
+  Board.prototype.bump = function (dir) {
+    var d = E.DIRS[dir], ax = d[0] ? 'X' : 'Y';
+    this.stones.forEach(function (el) {
+      var b = el.lastChild;
+      if (!b.animate) return;
+      b.animate([
+        { transform: 'none' },
+        { transform: 'translate(' + d[0] * 9 + '%,' + d[1] * 9 + '%) scale' + ax + '(.84)' },
+        { transform: 'translate(' + d[0] * -3 + '%,' + d[1] * -3 + '%) scale' + ax + '(1.05)' },
+        { transform: 'none' }
+      ], { duration: calm() ? 1 : 240, easing: 'ease-out' });
+    });
+    this.nudge(d[0] * 2.5, d[1] * 2.5);
+    this.hook('onBump', dir);
+  };
+  Board.prototype.nudge = function (x, y) {
+    var el = this.el;
+    el.style.setProperty('--nx', x.toFixed(1) + 'px'); el.style.setProperty('--ny', y.toFixed(1) + 'px');
+    el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge');
   };
   Board.prototype.undo = function () {
     if (!this.history.length) return false;
@@ -174,49 +174,109 @@
     ring.className = 'ring'; void ring.offsetWidth; ring.className = 'ring ' + (on ? 'go' : 'out');
     return on;
   };
-  /* Fait glisser les pierres case par case ; les lanternes basculent au passage. */
+
+  /* La glissade. La pierre prend son élan, file à vitesse constante en s'étirant,
+     puis s'écrase contre l'obstacle et rebondit. Les lanternes basculent à son passage. */
+  var ACC = 0.34;                                  // part du trajet passée à accélérer
+  function glide(u) { return u < ACC ? u * u / (ACC * (2 - ACC)) : (2 * u - ACC) / (2 - ACC); }
+  function glideSpeed(u) { return u < ACC ? u / ACC : 1; }
+  function settle(u) { return 1 - Math.pow(1 - u, 2.4); }  // arrivée douce (ancre)
+  var IMPACT = 230;                                // durée du rebond, en ms
+
   Board.prototype.animate = function (paths, dir) {
-    var self = this, L = this.L, t0 = performance.now(), maxDur = 0;
+    var self = this, L = this.L, fx = this.fx, d = E.DIRS[dir], horiz = d[0] !== 0;
+    var cx = function (c) { return c % L.w; }, cy = function (c) { return (c / L.w) | 0; };
     var lit = this.lit(this.history[this.history.length - 1]);
+    var still = calm(), total = 0, longest = 0;
     var runs = paths.map(function (p, i) {
-      var n = p.steps.length, dur = n ? 90 + n * 48 : 0;
-      if (dur > maxDur) maxDur = dur;
-      self.stones[i].classList.remove('ease');
-      return { p: p, n: n, dur: dur, fired: 0, el: self.stones[i] };
+      var n = p.steps.length, el = self.stones[i];
+      el.classList.remove('ease');
+      if (!n) return { n: 0 };
+      var end = p.steps[n - 1].to, soft = L.type[end] === E.ANCHOR;
+      var dur = still ? 1 : 110 + 64 * Math.pow(n, 0.86);
+      // L'écrasement se fait contre l'obstacle : on ancre la déformation de ce côté.
+      el.lastChild.style.transformOrigin = soft ? '50% 50%' : (50 + d[0] * 50) + '% ' + (50 + d[1] * 50) + '%';
+      total = Math.max(total, dur + (still ? 0 : IMPACT)); longest = Math.max(longest, n);
+      return { p: p, n: n, dur: dur, fired: 0, el: el, end: end, soft: soft, hit: false, seg: 0,
+        strength: Math.min(1, 0.35 + n / 6), trail: fx ? fx.trailStart() : null };
     });
+    this.hook('onSlide', total, longest);
+
     function fire(ev) {
-      if (ev.brk !== undefined) { self.cells[ev.brk].classList.add('broken'); self.hook('onFx', 'crack', ev.brk); }
-      if (ev.via !== undefined) self.hook('onFx', 'warp', ev.via, ev.to);
+      if (ev.brk !== undefined) {
+        self.cells[ev.brk].classList.add('broken'); self.hook('onFx', 'crack', ev.brk);
+        if (fx) fx.shards(cx(ev.brk), cy(ev.brk));
+      }
+      if (ev.via !== undefined) {
+        self.hook('onFx', 'warp', ev.via, ev.to);
+        if (fx) { var rgb = PORTAL_RGB[L.portalName[ev.via]]; fx.warp(cx(ev.via), cy(ev.via), rgb); fx.unwarp(cx(ev.to), cy(ev.to), rgb); }
+      }
       if (ev.lamp !== undefined) {
         var on = self.toggleLamp(ev.lamp);
         lit += on ? 1 : -1;
         self.hook('onFx', on ? 'on' : 'off', ev.lamp, lit);
+        if (fx) { if (on) fx.spark(cx(ev.lamp), cy(ev.lamp)); else fx.puff(cx(ev.lamp), cy(ev.lamp)); }
       }
     }
-    function frame(now) {
-      var t = Math.max(0, now - t0);
+    function impact(r) {
+      r.hit = true;
+      while (r.fired < r.n) fire(r.p.steps[r.fired++]);
+      if (r.trail) r.trail.done = true;
+      if (r.soft) { self.hook('onImpact', r.strength * 0.5, 'anchor', r.end); return; }
+      if (fx) fx.dust(cx(r.end), cy(r.end), d[0], d[1], r.strength);
+      self.nudge(d[0] * 3.2 * r.strength, d[1] * 3.2 * r.strength);
+      self.hook('onImpact', r.strength, 'wall', r.end);
+    }
+    function draw(t) {
       runs.forEach(function (r) {
         if (!r.n) return;
-        var u = Math.min(1, t / r.dur), e = 1 - Math.pow(1 - u, 1.8), f = e * r.n;
-        var k = Math.min(r.n - 1, Math.floor(f)), frac = u >= 1 ? 1 : f - k;
-        while (r.fired < r.n && (f >= r.fired + 0.55 || u >= 1)) fire(r.p.steps[r.fired++]);
-        var a = k === 0 ? r.p.from : r.p.steps[k - 1].to, ev = r.p.steps[k];
-        var target = ev.via !== undefined ? ev.via : ev.to, scale = 1;
-        if (ev.via !== undefined) scale = 1 - 0.85 * frac;
-        else if (k > 0 && r.p.steps[k - 1].via !== undefined) scale = 0.15 + 0.85 * frac;
-        var ax = a % L.w, ay = (a / L.w) | 0, bx = target % L.w, by = (target / L.w) | 0;
-        self.put(r.el, ax + (bx - ax) * frac, ay + (by - ay) * frac, scale, scale);
+        if (t >= r.dur) {
+          if (!r.hit) impact(r);
+          // Rebond amorti : la pierre s'écrase dans l'axe du choc puis reprend sa forme.
+          var w = Math.min(1, (t - r.dur) / IMPACT), k = (r.soft ? 0.1 : 0.24) * r.strength * Math.exp(-4.2 * w) * Math.cos(9.5 * w) * (1 - w);
+          var along = 1 - k, across = 1 + k * 0.55;
+          self.put(r.el, cx(r.end), cy(r.end), horiz ? along : across, horiz ? across : along);
+          return;
+        }
+        var u = t / r.dur, f = (r.soft ? settle(u) : glide(u)) * r.n;
+        var i = Math.min(r.n - 1, Math.floor(f)), frac = f - i;
+        while (r.fired < r.n && f >= r.fired + 0.5) fire(r.p.steps[r.fired++]);
+        var a = i === 0 ? r.p.from : r.p.steps[i - 1].to, ev = r.p.steps[i];
+        var target = ev.via !== undefined ? ev.via : ev.to;
+        var px = cx(a) + (cx(target) - cx(a)) * frac, py = cy(a) + (cy(target) - cy(a)) * frac;
+        // Étirement dans le sens de la course, proportionnel à la vitesse.
+        var v = r.soft ? 1 - u : glideSpeed(u), st = 1 + 0.2 * v * Math.min(1, r.n / 3), sq = 1 - 0.1 * v * Math.min(1, r.n / 3);
+        var sx = horiz ? st : sq, sy = horiz ? sq : st;
+        if (ev.via !== undefined) { var s1 = 1 - 0.9 * frac; sx *= s1; sy *= s1; }            // avalée par le portail
+        else if (i > 0 && r.p.steps[i - 1].via !== undefined) { var s2 = 0.1 + 0.9 * frac; sx *= s2; sy *= s2; } // recrachée
+        self.put(r.el, px, py, sx, sy);
+        if (r.trail) {
+          if (i > 0 && r.p.steps[i - 1].via !== undefined && r.seg !== i) { r.trail.done = true; r.trail = fx.trailStart(); r.seg = i; }
+          if (ev.via === undefined || frac < 0.6) fx.trailPoint(r.trail, px, py);
+        }
       });
-      if (t < maxDur) self.anim.raf = requestAnimationFrame(frame);
-      else { var d = self.anim.done; self.anim = null; d(); }
+    }
+    var vt = 0, last = 0;
+    function frame(now) {
+      var a = self.anim; if (!a) return;
+      vt += last ? Math.min(50, now - last) * a.speed : 0; last = now;
+      draw(vt);
+      if (vt < total) a.raf = requestAnimationFrame(frame);
+      else { self.anim = null; a.done(); }
     }
     this.anim = {
+      speed: 1,
       raf: requestAnimationFrame(frame),
-      done: function () {
-        runs.forEach(function (r) { while (r.fired < r.n) fire(r.p.steps[r.fired++]); });
+      done: function (cancelled) {
+        runs.forEach(function (r) {
+          if (!r.n) return;
+          if (!r.hit) { if (cancelled) { while (r.fired < r.n) fire(r.p.steps[r.fired++]); if (r.trail) r.trail.done = true; } else impact(r); }
+          r.el.lastChild.style.transformOrigin = '';
+        });
         self.render();
         self.hook('onSettle', dir);
-        if (E.won(L, self.state)) self.hook('onWin');
+        if (E.won(L, self.state)) { self.queue = []; self.hook('onWin'); return; }
+        if (!cancelled && self.queue && self.queue.length) self.move(self.queue.shift());
       }
     };
   };
@@ -281,12 +341,13 @@
   var cur = -1, level = null;
   var game = new Board($('board'), {
     onMove: function () { clearHint(); say(''); counter(); },
-    onBump: function () { Sound.bump(); },
+    onSlide: function (ms, cells) { Sound.slide(ms, cells); },
+    onBump: function () { Sound.bump(); Haptic.bump(); },
     onFx: function (kind, cell, n) {
-      if (kind === 'on') Sound.lamp(true, n - 1); else if (kind === 'off') Sound.lamp(false);
+      if (kind === 'on') Sound.lamp(true, n); else if (kind === 'off') Sound.lamp(false, n);
       else if (kind === 'warp') Sound.warp(); else if (kind === 'crack') Sound.crack();
     },
-    onSettle: function () { Sound.stop(); },
+    onImpact: function (strength, kind) { Sound.impact(strength, kind); Haptic.impact(strength); },
     onWin: function () { finish(); }
   });
 
@@ -323,7 +384,7 @@
     var last = cur === LEVELS.length - 1;
     setTimeout(function () {
       if (cur < 0 || !E.won(game.L, game.state)) return;
-      Sound.win();
+      Sound.win(st); Haptic.win();
       openSheet(
         '<div class="stars big">' + dots(st) + '</div>' +
         '<h2 id="sheet-title">' + (st === 3 ? 'Parfait' : 'Niveau réussi') + '</h2>' +
@@ -377,7 +438,7 @@
       case 'next': next(); break;
       case 'settings': openSettings(); break;
       case 'close-sheet': closeSheet(); break;
-      case 'sound': save.sound = !save.sound; persist(); if (save.sound) Sound.tap(); openSettings(); break;
+      case 'sound': save.sound = !save.sound; persist(); applyFeel(); if (save.sound) Sound.tap(); openSettings(); break;
       case 'theme': save.theme = isLight() ? 'dark' : 'light'; persist(); applyTheme(); openSettings(); break;
     }
   });
@@ -423,7 +484,7 @@
   document.querySelectorAll('[data-act=settings]').forEach(function (b) { b.innerHTML = ICON.gear; });
   document.querySelectorAll('[data-act=stats]').forEach(function (b) { b.innerHTML = ICON.chart; b.hidden = true; });
   ['undo', 'restart', 'hint'].forEach(function (a) { document.querySelector('.bar [data-act=' + a + '] i').innerHTML = ICON[a]; });
-  applyTheme(); showHome();
+  applyTheme(); applyFeel(); showHome();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
