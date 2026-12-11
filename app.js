@@ -437,7 +437,7 @@
   function hideHand() { if (handEl) { handEl.remove(); handEl = null; } }
 
   function showHome() {
-    game.cancel(); closeSheet(true);
+    game.cancel(); closeSheet(true); stopDemo(); hideHand();
     cur = -1;
     $('game').hidden = true; $('home').hidden = false;
     setHue(1);
@@ -451,7 +451,7 @@
   /* ---------- Partie ---------- */
   var cur = -1, level = null;
   var game = new Board($('board'), {
-    onMove: function () { clearHint(); say(''); counter(); },
+    onMove: function () { hideHand(); clearHint(); say(''); counter(); },
     onSlide: function (ms, cells) { Sound.slide(ms, cells); },
     onBump: function () { Sound.bump(); Haptic.bump(); },
     onFx: function (kind, cell, n) {
@@ -473,6 +473,40 @@
     game.load(level.rows);
     counter(); say(GROUPS[level.g - 1].rule);
     window.scrollTo(0, 0);
+    stopDemo();
+    if (!save.seen) save.seen = {};
+    if (level.g > 1 && !save.seen[level.g]) introduce(level.g);
+    else if (level.g <= 2 && (idx % PER) === 0 && !save.best[level.id]) showHand(game, level.sol[0]);
+  }
+
+  /* Chaque nouvel élément est présenté une fois, par une petite scène qui se joue toute seule. */
+  var DEMOS = {
+    2: { rows: ['@o.#.'], moves: 'R' },
+    3: { rows: ['@oOo.'], moves: 'R' },
+    4: { rows: ['@oxo.'], moves: 'RR' },
+    5: { rows: ['@oA..', '..Ao#'], moves: 'R' },
+    6: { rows: ['@fo.#'], moves: 'RL' },
+    7: { rows: ['@o..#', '@.o..'], moves: 'R' },
+    8: { rows: ['@Ax.#', 'A.fo.'], moves: 'RR' }
+  };
+  var demoTimer = 0;
+  function stopDemo() { clearTimeout(demoTimer); demoTimer = 0; }
+  function introduce(g) {
+    var grp = GROUPS[g - 1], demo = DEMOS[g];
+    openSheet('<p class="eyebrow">Chapitre ' + g + '</p><h2 id="sheet-title">' + grp.name + '</h2>' +
+      '<div class="stage demo-stage"><div class="board" id="demo-board" aria-hidden="true"></div></div>' +
+      '<p class="lead">' + grp.rule + '</p>' +
+      '<div class="row"><button class="btn primary" data-act="close-sheet" autofocus>Compris</button></div>',
+      { kind: 'intro', onClose: function () { stopDemo(); save.seen[g] = 1; persist(); } });
+    var b = new Board($('demo-board'), { maxCell: 46 }), i = 0;
+    function step() {
+      if (!sheetOpen('intro') || !document.body.contains(b.el)) return;
+      if (i === 0) b.load(demo.rows);
+      if (i < demo.moves.length) { b.move(demo.moves[i]); i++; demoTimer = setTimeout(step, 1000); }
+      else { i = 0; demoTimer = setTimeout(step, 1500); }
+    }
+    b.load(demo.rows);
+    demoTimer = setTimeout(step, 650);
   }
   // Compteur de coups et étoiles encore à portée.
   function counter() {
