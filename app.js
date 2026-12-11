@@ -703,11 +703,58 @@
     if (level && !level.daily && cur < LEVELS.length - 1 && unlocked(cur + 1)) startLevel(cur + 1); else showHome();
   }
 
-  function openSettings() {
-    openSheet('<h2 id="sheet-title">Réglages</h2>' +
-      '<div class="row"><button class="btn" data-act="sound">' + (save.sound ? 'Son activé' : 'Son coupé') + '</button>' +
-      '<button class="btn" data-act="theme">' + (isLight() ? 'Thème papier' : 'Thème nuit') + '</button></div>' +
-      '<div class="row"><button class="btn primary" data-act="close-sheet">Fermer</button></div>', { kind: 'settings' });
+  /* ---------- Réglages, règles, progression ---------- */
+  function sw(act, label, on, note) {
+    return '<button class="set" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-act="' + act + '"><span class="set-l">' + label +
+      (note ? '<small>' + note + '</small>' : '') + '</span><i class="switch"></i></button>';
+  }
+  function openSettings(keep) {
+    var seg = [['auto', 'Auto'], ['dark', 'Nuit'], ['light', 'Papier']].map(function (t) {
+      return '<button data-act="theme" data-v="' + t[0] + '" aria-pressed="' + (save.theme === t[0]) + '">' + t[1] + '</button>';
+    }).join('');
+    var html = '<h2 id="sheet-title">Réglages</h2><div class="sets">' +
+      sw('sound', 'Sons', save.sound) +
+      sw('haptics', 'Vibrations', save.haptics, Haptic.supported === 'vibration' ? '' : 'Sur iPhone, selon la version du système') +
+      sw('motion', 'Animations réduites', save.motion === 'reduced' || (save.motion === 'auto' && mqMotion.matches)) +
+      '<div class="set"><span class="set-l">Thème</span><span class="seg" role="group" aria-label="Thème">' + seg + '</span></div>' +
+      '<button class="set link" data-act="rules"><span class="set-l">Comment jouer</span>' + ICON.next + '</button>' +
+      '<button class="set link danger" data-act="reset-ask"><span class="set-l">Effacer la progression</span></button>' +
+      '</div><div class="row"><button class="btn primary" data-act="close-sheet">Fermer</button></div>';
+    if (keep && sheetOpen('settings')) { var card = document.querySelector('.sheet-card'), y = card.scrollTop; $('sheet-body').innerHTML = html; card.scrollTop = y; }
+    else openSheet(html, { kind: 'settings' });
+  }
+  function openRules() {
+    var items = GROUPS.slice(0, 7).map(function (g, i) { return '<li style="--h:' + HUES[i] + '"><b>' + g.name + '</b><span>' + g.rule + '</span></li>'; }).join('');
+    openSheet('<h2 id="sheet-title">Comment jouer</h2><ul class="rules">' + items + '</ul>' +
+      '<p class="lead small">Moins de coups, plus d’étoiles : trois pour le minimum, deux quand tu en es proche, une au-delà.</p>' +
+      '<div class="row"><button class="btn primary" data-act="close-sheet" autofocus>Fermer</button></div>', { kind: 'rules' });
+  }
+  function askReset() {
+    openSheet('<h2 id="sheet-title">Effacer la progression</h2>' +
+      '<p class="lead">Les étoiles, les défis réussis et la série seront perdus. Cette action ne peut pas être annulée.</p>' +
+      '<div class="row"><button class="btn" data-act="close-sheet" autofocus>Garder</button><button class="btn danger" data-act="reset-do">Effacer</button></div>', { kind: 'reset' });
+  }
+  function doReset() {
+    save.best = {}; save.seen = {}; save.resume = null; save.first = true;
+    save.daily = { done: {}, last: '', streak: 0, top: 0 }; save.stats = { moves: 0, hints: 0 };
+    persist(); lastPlayed = -1; showHome(); window.scrollTo(0, 0);
+  }
+  function openStats() {
+    var done = 0, stars = 0, perfect = 0, bars = '';
+    GROUPS.forEach(function (g, gi) {
+      var got = 0, n = 0;
+      LEVELS.forEach(function (l) { if (l.g !== gi + 1) return; var s = starsOf(l); n++; got += s; stars += s; if (s) done++; if (s === 3) perfect++; });
+      bars += '<li style="--h:' + HUES[gi] + '"><span>' + g.name + '</span><i><b style="width:' + Math.round(100 * got / (n * 3)) + '%"></b></i><em>' + got + ' / ' + n * 3 + '</em></li>';
+    });
+    var days = Object.keys(save.daily.done).length;
+    function tile(v, l) { return '<div class="tile-stat"><b>' + v + '</b><span>' + l + '</span></div>'; }
+    openSheet('<h2 id="sheet-title">Progression</h2><div class="tiles">' +
+      tile(done + '<small> / ' + LEVELS.length + '</small>', 'Niveaux réussis') + tile(stars + '<small> / ' + LEVELS.length * 3 + '</small>', 'Étoiles') +
+      tile(perfect, perfect > 1 ? 'Niveaux parfaits' : 'Niveau parfait') + tile(days, days > 1 ? 'Défis du jour' : 'Défi du jour') +
+      tile(streak(), 'Série en cours') + tile(save.daily.top || 0, 'Meilleure série') +
+      tile(save.stats.moves, 'Coups joués') + tile(save.stats.hints, save.stats.hints > 1 ? 'Indices demandés' : 'Indice demandé') +
+      '</div><ul class="bars">' + bars + '</ul>' +
+      '<div class="row"><button class="btn primary" data-act="close-sheet" autofocus>Fermer</button></div>', { kind: 'stats' });
   }
 
   /* ---------- Entrées ---------- */
@@ -725,8 +772,14 @@
       case 'share': share(b); break;
       case 'settings': openSettings(); break;
       case 'close-sheet': closeSheet(); break;
-      case 'sound': save.sound = !save.sound; persist(); applyFeel(); if (save.sound) Sound.tap(); openSettings(); break;
-      case 'theme': save.theme = isLight() ? 'dark' : 'light'; persist(); applyTheme(); if (!$('home').hidden) drawThumbs(); openSettings(); break;
+      case 'sound': save.sound = !save.sound; persist(); applyFeel(); if (save.sound) Sound.tap(); openSettings(true); break;
+      case 'haptics': save.haptics = !save.haptics; persist(); applyFeel(); if (save.haptics) Haptic.light(); openSettings(true); break;
+      case 'motion': save.motion = calm() ? 'full' : 'reduced'; persist(); applyTheme(); openSettings(true); break;
+      case 'theme': save.theme = b.dataset.v; persist(); applyTheme(); if (!$('home').hidden) drawThumbs(); openSettings(true); break;
+      case 'rules': openRules(); break;
+      case 'stats': openStats(); break;
+      case 'reset-ask': askReset(); break;
+      case 'reset-do': doReset(); break;
     }
   });
 
@@ -790,7 +843,7 @@
   /* ---------- Démarrage ---------- */
   document.querySelectorAll('[data-act=home]').forEach(function (b) { b.innerHTML = ICON.back; });
   document.querySelectorAll('[data-act=settings]').forEach(function (b) { b.innerHTML = ICON.gear; });
-  document.querySelectorAll('[data-act=stats]').forEach(function (b) { b.innerHTML = ICON.chart; b.hidden = true; });
+  document.querySelectorAll('[data-act=stats]').forEach(function (b) { b.innerHTML = ICON.chart; });
   ['undo', 'restart', 'hint'].forEach(function (a) { document.querySelector('.bar [data-act=' + a + '] i').innerHTML = ICON[a]; });
   applyTheme(); applyFeel(); showHome();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
