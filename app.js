@@ -567,7 +567,11 @@
     stopDemo();
     if (level.daily || back) return;
     if (level.g > 1 && !save.seen[level.g]) introduce(level.g);
-    else if (level.g <= 2 && (idx % PER) === 0 && !save.best[level.id]) showHand(game, level.sol[0]);
+    else guide();
+  }
+  // La main fantôme montre le premier geste du premier niveau des deux premiers chapitres.
+  function guide() {
+    if (level && !level.daily && level.g <= 2 && (cur % PER) === 0 && !save.best[level.id] && !game.dirs.length) showHand(game, level.sol[0]);
   }
 
   /* Chaque nouvel élément est présenté une fois, par une petite scène qui se joue toute seule. */
@@ -588,7 +592,7 @@
       '<div class="stage demo-stage"><div class="board" id="demo-board" aria-hidden="true"></div></div>' +
       '<p class="lead">' + grp.rule + '</p>' +
       '<div class="row"><button class="btn primary" data-act="close-sheet" autofocus>Compris</button></div>',
-      { kind: 'intro', onClose: function () { stopDemo(); save.seen[g] = 1; persist(); } });
+      { kind: 'intro', onClose: function () { stopDemo(); save.seen[g] = 1; persist(); guide(); } });
     var b = new Board($('demo-board'), { maxCell: 46 }), i = 0;
     function step() {
       if (!sheetOpen('intro') || !document.body.contains(b.el)) return;

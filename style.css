@@ -394,7 +394,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2.5px solid var(--lamp
 .seg button { min-height: 38px; padding: 0 13px; border-radius: 10px; font-size: 14.5px; font-weight: 600; color: var(--soft); }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px var(--shadow); }
 /* Règles */
-.rules { list-style: none; margin-top: 14px; display: grid; gap: 12px; }
+.rules { list-style: none; padding: 0; margin-top: 14px; display: grid; gap: 12px; }
 .rules li { display: grid; grid-template-columns: 10px 1fr; column-gap: 12px; }
 .rules li::before { content: ""; grid-row: span 2; width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; background: hsl(var(--h) 70% 62%); }
 .rules b { font-size: 15.5px; font-weight: 650; }
@@ -406,7 +406,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2.5px solid var(--lamp
 .tile-stat b { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .tile-stat b small { font-size: 14px; font-weight: 550; color: var(--faint); }
 .tile-stat span { font-size: 12.5px; color: var(--soft); margin-top: 2px; }
-.bars { list-style: none; margin-top: 18px; display: grid; gap: 9px; }
+.bars { list-style: none; padding: 0; margin-top: 18px; display: grid; gap: 9px; }
 .bars li { display: grid; grid-template-columns: 104px 1fr 52px; align-items: center; gap: 10px; font-size: 13.5px; }
 .bars span { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bars i { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
@@ -456,4 +456,15 @@ html, body { overflow-x: hidden; overflow-x: clip; }
   #home.first .hero { padding-bottom: 0; }
   #home.first .hero .hero-stage { margin: 18px 0 14px; }
   .sheet-card { max-height: 96dvh; padding-top: 18px; }
+}
+@media (max-height: 700px) {
+  .tiles { gap: 6px; margin-top: 12px; }
+  .tile-stat { padding: 7px 12px; border-radius: 14px; }
+  .tile-stat b { font-size: 20px; } .tile-stat b small { font-size: 12px; }
+  .tile-stat span { font-size: 11.5px; margin-top: 0; }
+  .bars { gap: 5px; margin-top: 12px; font-size: 12.5px; }
+  .bars li { font-size: 12.5px; }
+  .set { min-height: 50px; }
+  .sheet .row { margin-top: 16px; }
+}
 }

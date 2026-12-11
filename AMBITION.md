@@ -97,3 +97,73 @@ Conclusion : la première version est un prototype propre. Rien n'y est faux, ri
 ## 4. Journal
 
 Chaque amélioration fait l'objet d'un commit. Le bilan final est en bas de ce fichier.
+
+| N° | Amélioration | État | Commit |
+|---|---|---|---|
+| 1 | Direction artistique (nuit et papier, teinte par chapitre) | Faite | `1. Direction artistique` |
+| 2 | Sillage visible derrière la pierre | Fait | `2. Sillage` |
+| 3 | Sensation de la pierre (élan, étirement, rebond, gestes enchaînés) | Faite | `3. Sensation de la pierre` |
+| 4 | Paysage sonore synthétisé | Fait, jamais écouté (voir plus bas) | `4. Son` |
+| 5 | Accueil vivant et jouable | Fait | commit commun avec le 9 |
+| 6 | Première utilisation guidée | Faite | `6. Première utilisation guidée` |
+| 7 | Contenu : 80 niveaux, 366 défis | Fait | `7. Contenu` |
+| 8 | Défi du jour et série | Fait | commit commun 8, 14, 17, 22 |
+| 9 | Sélecteur en miniatures | Fait | commit commun avec le 5 |
+| 10 | Moment de victoire | Fait | `10. Moment de victoire` |
+| 11 | Transitions entre écrans | Faites | commit commun avec le 18 |
+| 12 | Indice fantôme | Fait | `12. Indice fantôme` |
+| 13 | Retours tactiles | Faits, non vérifiés sur iPhone | `13. Retours tactiles` |
+| 14 | Reprise exacte | Faite | commit commun 8, 14, 17, 22 |
+| 15 | Réglages complets | Faits | commit commun avec le 16 |
+| 16 | Statistiques | Faites | commit commun avec le 15 |
+| 17 | Partage | Fait (texte seul, sans lien) | commit commun 8, 14, 17, 22 |
+| 18 | Accessibilité | Faite en partie (voir plus bas) | commit commun avec le 11 |
+| 19 | Performance | Mesurée et allégée | `19. Performance` |
+| 20 | Icône et installation | Faites | `20. Icône et installation` |
+| 21 | Toutes tailles d'écran | Faites | `21. Toutes les tailles d'écran` |
+| 22 | Vraie fin | Faite | commit commun 8, 14, 17, 22 |
+
+Écart avec la consigne : plusieurs améliorations qui touchaient les mêmes lignes de code partagent un commit,
+au lieu d'un commit chacune. Elles sont nommées dans le titre du commit.
+
+## 5. Bilan
+
+### Ce qui a été vérifié, et comment
+
+- **Niveaux** : `npm test`, 164 tests réussis. Chaque niveau et chaque défi du jour est résolu par le solveur,
+  son minimum est recalculé et sa solution enregistrée est rejouée.
+- **Parcours complet** : `npm run test:e2e`, toutes les étapes réussies, dans Chromium sans écran piloté par Playwright,
+  à 320, 375 et 390 px, dans les deux thèmes. Les 80 plateaux sont chargés à chaque largeur et tiennent à l'écran,
+  avec des cases d'au moins 36 px. Tous les boutons visibles mesurent au moins 44 px.
+- **Captures** : toutes relues, corrections faites au fil de l'eau (feuille coupée par un canevas qui élargissait la page,
+  numéros qui touchaient les étoiles à 320 px, listes décalées, progression trop haute sur petit écran, plateau minuscule
+  à l'horizontale, main fantôme absente après une carte de présentation).
+- **Contrastes** : calculés sur les couleurs de texte. Après correction, le texte le plus discret atteint au moins 4,5
+  sur le fond dans les deux thèmes ; sur les cartes du thème nuit il descend à environ 3,8 selon la teinte du chapitre.
+- **Performance** : mesurée dans Chromium sans écran, pas sur un téléphone. Premier affichage à 36 ms depuis un serveur local.
+  Pendant douze glissades du niveau 80 : 16,7 ms par image en moyenne et aucune image au-delà de 20 ms ; avec un processeur
+  ralenti quatre fois, environ 20 ms en moyenne. Le poids total des fichiers du jeu est d'environ 140 ko, sans compression.
+
+### Ce que je n'ai pas pu vérifier, et que je signale
+
+- **Aucun essai sur un vrai iPhone.** Tout ce qui suit en découle.
+- **Sons** : le code s'exécute sans erreur, mais je n'ai aucun moyen d'écouter le résultat. Le mixage est à juger à l'oreille.
+  Le comportement avec le bouton silencieux de l'iPhone n'est pas vérifié.
+- **Retours tactiles** : sur iPhone ils reposent sur une astuce (un interrupteur caché) dont le fonctionnement dépend de la
+  version du système. Une source isolée dit qu'elle ne marche plus dans une version récente ; je n'ai pas pu le confirmer.
+  Le réglage l'indique dans l'app quand l'appareil n'a pas de vibreur accessible.
+- **Police arrondie** (`ui-rounded`) : demandée en premier, avec repli sur la police du système. Je n'ai pas vérifié
+  à une source qu'elle s'applique dans Safari ; les captures montrent le repli de Chromium.
+- **Transitions miniature vers plateau** : vues dans Chromium. Les notes de WebKit annoncent l'API dans Safari 18,
+  je ne l'ai pas vue tourner dans Safari. Sans elle, un fondu simple prend le relais.
+- **Partage** : la feuille de partage du téléphone n'a pas pu être ouverte en test ; seul le repli par presse-papiers est codé de la même façon.
+- **Lecteur d'écran** : les boutons sont nommés et l'état du plateau est annoncé après chaque geste, mais je n'ai pas
+  essayé VoiceOver. Avec VoiceOver actif, les glissements sont interceptés par le système : le jeu se joue alors au clavier.
+- **Encoche, zone du bas, mode installé** : les marges de sécurité sont prévues en CSS, non vues sur un appareil.
+- **Défi du jour** : il dépend de la date de l'appareil ; changer la date change le défi et peut fausser la série.
+
+### Ce qui n'a pas été fait
+
+- Pas de musique d'ambiance, seulement des sons d'action.
+- Pas de synchronisation entre appareils (ce serait un compte, exclu par les règles).
+- L'accessibilité au lecteur d'écran reste partielle : le plateau n'est pas décrit case par case.
