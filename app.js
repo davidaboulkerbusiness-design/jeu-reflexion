@@ -528,6 +528,11 @@
       else if (kind === 'warp') Sound.warp(); else if (kind === 'crack') Sound.crack();
     },
     onImpact: function (strength, kind) { Sound.impact(strength, kind); Haptic.impact(strength); },
+    onSettle: function () {
+      // Pour les lecteurs d'écran : l'état du plateau après chaque geste.
+      var total = game.L.lampIdx ? game.L.type.filter(function (t) { return t === E.LAMP; }).length : 0;
+      announce('Coup ' + game.history.length + '. ' + plural(game.lit(), 'lanterne allumée', 'lanternes allumées') + ' sur ' + total + '.');
+    },
     onWin: function () { finish(); }
   });
 
@@ -757,18 +762,39 @@
       '<div class="row"><button class="btn primary" data-act="close-sheet" autofocus>Fermer</button></div>', { kind: 'stats' });
   }
 
+  /* Changement d'écran. Quand le navigateur le permet, la miniature se transforme en plateau (et l'inverse). */
+  function swap(fn, from, back) {
+    if (!document.startViewTransition || calm()) { fn(); return; }
+    if (from) from.style.viewTransitionName = 'board';
+    var named = null;
+    var t = document.startViewTransition(function () {
+      if (from) from.style.viewTransitionName = '';
+      fn();
+      if (back) { named = back(); if (named) named.style.viewTransitionName = 'board'; }
+    });
+    var clean = function () { if (named) named.style.viewTransitionName = ''; };
+    t.finished.then(clean, clean);
+  }
+  function goHome() {
+    var was = level;
+    swap(showHome, null, function () {
+      if (!was) return null;
+      return was.daily ? document.querySelector('.daily .thumb') : document.querySelector('.lv[data-level="' + (was.id - 1) + '"] .thumb');
+    });
+  }
+
   /* ---------- Entrées ---------- */
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-act], [data-level]'); if (!b) return;
     Sound.unlock();
-    if (b.dataset.level !== undefined) { Sound.tap(); startLevel(+b.dataset.level); return; }
+    if (b.dataset.level !== undefined) { Sound.tap(); swap(function () { startLevel(+b.dataset.level); }, b.querySelector('.thumb')); return; }
     switch (b.dataset.act) {
-      case 'home': showHome(); break;
+      case 'home': goHome(); break;
       case 'undo': undo(); break;
       case 'restart': restart(); break;
       case 'hint': hint(); break;
-      case 'next': next(); break;
-      case 'daily': Sound.tap(); startDaily(); break;
+      case 'next': swap(next); break;
+      case 'daily': Sound.tap(); swap(startDaily, b.querySelector('.thumb')); break;
       case 'share': share(b); break;
       case 'settings': openSettings(); break;
       case 'close-sheet': closeSheet(); break;
@@ -830,7 +856,7 @@
     else if (k === 'u' || k === 'z' || k === 'Backspace') { e.preventDefault(); undo(); }
     else if (k === 'r') restart();
     else if (k === 'h' || k === 'i') hint();
-    else if (k === 'Escape') showHome();
+    else if (k === 'Escape') goHome();
   });
 
   var resizeTimer = 0;

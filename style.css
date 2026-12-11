@@ -17,7 +17,8 @@
   --bg1: hsl(var(--h) 48% 6%);
   --ink: #f4eee0;
   --soft: hsl(var(--h) 22% 74%);
-  --faint: hsl(var(--h) 20% 52%);
+  --faint: hsl(var(--h) 20% 62%);
+  --accent-text: #ffb84a;
   --line: hsl(var(--h) 40% 80% / .12);
   --danger: #ff8f80;
   --tile: hsl(var(--h) 45% 82% / .075);
@@ -49,7 +50,8 @@
   --bg1: #ece4d2;
   --ink: #262338;
   --soft: #655f54;
-  --faint: #8c8576;
+  --faint: #686252;
+  --accent-text: #a84a00;
   --line: rgba(60, 48, 20, .14);
   --danger: #b3261e;
   --tile: rgba(84, 66, 28, .085);
@@ -153,7 +155,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2.5px solid var(--lamp
 .chapter-head h2 { font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .14em; color: var(--soft); }
 .chapter-head .num { color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
 .chapter-head .count { margin-left: auto; font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; }
-.chapter-head .count b { color: var(--lamp); font-weight: 650; }
+.chapter-head .count b { color: var(--accent-text); font-weight: 650; }
 .levels { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .lv {
   position: relative; border-radius: 16px; background: var(--tile); padding: 5px 5px 7px;
@@ -198,10 +200,10 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2.5px solid var(--lamp
 .daily-k { font-size: 11px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
 .daily-d { font-size: 17px; font-weight: 650; }
 .daily-s { font-size: 13px; color: var(--soft); display: flex; align-items: center; gap: 7px; }
-.daily.done .daily-s { color: var(--lamp-deep); }
+.daily.done .daily-s { color: var(--accent-text); }
 .streak { flex: none; display: flex; flex-direction: column; align-items: center; line-height: 1.05; font-size: 11px; font-weight: 600; color: var(--soft); min-width: 38px; }
-.streak b { font-size: 22px; font-weight: 700; color: var(--lamp); font-variant-numeric: tabular-nums; }
-.btn.ok { color: var(--lamp-deep); }
+.streak b { font-size: 22px; font-weight: 700; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.btn.ok { color: var(--accent-text); }
 /* Fin : huit lumières, une par chapitre. */
 .finale { display: flex; justify-content: center; gap: 10px; margin: 22px 0 16px; }
 .finale i { width: 18px; height: 18px; border-radius: 50%; transform: scale(0);
@@ -209,7 +211,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2.5px solid var(--lamp
   animation: pop .5s var(--spring) forwards; }
 .finale i:nth-child(2) { animation-delay: .08s; } .finale i:nth-child(3) { animation-delay: .16s; } .finale i:nth-child(4) { animation-delay: .24s; }
 .finale i:nth-child(5) { animation-delay: .32s; } .finale i:nth-child(6) { animation-delay: .4s; } .finale i:nth-child(7) { animation-delay: .48s; } .finale i:nth-child(8) { animation-delay: .56s; }
-.allclear { text-align: center; color: var(--lamp); font-weight: 650; padding: 14px 0; }
+.allclear { text-align: center; color: var(--accent-text); font-weight: 650; padding: 14px 0; }
 .foot { margin: 34px 0 10px; text-align: center; font-size: 12.5px; color: var(--faint); line-height: 1.5; }
 
 /* ---------- Partie ---------- */
@@ -285,7 +287,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2.5px solid var(--lamp
 @keyframes cheer-glow { 0% { opacity: 1; transform: none; } 30% { opacity: 1; transform: scale(1.5); } 100% { opacity: 1; transform: none; } }
 .score.won .stars i.on { animation: pulse .6s var(--spring); }
 @keyframes pulse { 40% { transform: scale(1.5); } }
-.record { display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--lamp-deep); }
+.record { display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-text); }
 /* Ancre */
 .mark { position: absolute; inset: calc(var(--c) * .22); border-radius: 50%; }
 .cell.anchor .mark { border: calc(var(--c) * .04) solid var(--anchor); }
@@ -373,7 +375,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2.5px solid var(--lamp
   animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important;
 }
 
-.eyebrow { font-size: 12px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--lamp-deep); text-align: center; margin-bottom: 4px; }
+.eyebrow { font-size: 12px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--accent-text); text-align: center; margin-bottom: 4px; }
 .sheet .demo-stage { flex: none; height: 104px; margin: 16px 0 10px; }
 
 /* Réglages */
@@ -423,3 +425,13 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2.5px solid var(--lamp
 /* Le canevas d'effets dépasse du plateau : il ne doit jamais élargir la page. */
 html, body { overflow-x: hidden; overflow-x: clip; }
 #game, #home, .sheet-card { overflow-x: hidden; overflow-x: clip; }
+
+/* ---------- Transitions entre écrans ----------
+   Avec l'API View Transitions, la miniature d'un niveau devient son plateau. Sans elle, un fondu simple. */
+.screen:not([hidden]) { animation: enter .32s var(--ease-out); }
+@keyframes enter { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+#board { view-transition-name: board; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .26s; }
+::view-transition-group(board) { animation-duration: .44s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(board), ::view-transition-new(board) { height: 100%; width: 100%; object-fit: contain; }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
