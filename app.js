@@ -112,7 +112,7 @@
   Board.prototype.layout = function () {
     if (!this.L) return;
     var st = this.el.parentNode, L = this.L;
-    var c = Math.floor(Math.min(st.clientWidth / L.w, st.clientHeight / L.h, this.opts.maxCell || 78));
+    var c = Math.floor(Math.min(st.clientWidth / L.w, st.clientHeight / L.h, this.opts.maxCell || (window.innerWidth >= 700 && window.innerHeight >= 700 ? 96 : 78)));
     if (c < 8) return;
     this.c = c;
     this.el.style.width = c * L.w + 'px'; this.el.style.height = c * L.h + 'px';

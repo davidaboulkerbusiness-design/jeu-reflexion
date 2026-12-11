@@ -435,3 +435,25 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 ::view-transition-group(board) { animation-duration: .44s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
 ::view-transition-old(board), ::view-transition-new(board) { height: 100%; width: 100%; object-fit: contain; }
 @media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+
+/* ---------- Autres tailles d'écran ---------- */
+/* Tablette : un plateau plus grand. */
+@media (min-width: 700px) and (min-height: 700px) {
+  #game { max-width: 700px; }
+  .bar button { max-width: 160px; }
+}
+/* Téléphone à l'horizontale : les commandes à gauche, le plateau à droite. */
+@media (orientation: landscape) and (max-height: 520px) {
+  #game {
+    max-width: 920px; display: grid; grid-template-columns: minmax(210px, 270px) 1fr; grid-template-rows: auto auto 1fr auto; column-gap: 22px;
+  }
+  #game .gbar { grid-column: 1; grid-row: 1; }
+  #game .score { grid-column: 1; grid-row: 2; }
+  #game .msg { grid-column: 1; grid-row: 3; align-self: center; }
+  #game .bar { grid-column: 1; grid-row: 4; }
+  #game .stage { grid-column: 2; grid-row: 1 / -1; margin: 0; }
+  .bar button { min-height: 52px; }
+  #home.first .hero { padding-bottom: 0; }
+  #home.first .hero .hero-stage { margin: 18px 0 14px; }
+  .sheet-card { max-height: 96dvh; padding-top: 18px; }
+}
