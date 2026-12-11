@@ -428,14 +428,22 @@
   function drawThumbs() {
     var cv = document.querySelector('.daily .thumb'), dl = cv && dailyLevel();
     if (dl) drawThumb(cv, dl, !!save.daily.done[dl.key], palette(cv.parentNode));
-    document.querySelectorAll('#chapters .chapter').forEach(function (sec) {
+    // Le premier chapitre tout de suite, les suivants un par image : l'accueil s'affiche sans attendre 80 dessins.
+    var secs = Array.prototype.slice.call(document.querySelectorAll('#chapters .chapter')), run = ++thumbRun;
+    function one(sec) {
       var pal = palette(sec);
       sec.querySelectorAll('.lv').forEach(function (b) {
         var lv = LEVELS[+b.dataset.level];
         drawThumb(b.firstChild, lv, !!save.best[lv.id], pal);
       });
-    });
+    }
+    function rest(i) {
+      if (run !== thumbRun || i >= secs.length) return;
+      one(secs[i]); requestAnimationFrame(function () { rest(i + 1); });
+    }
+    if (secs.length) { one(secs[0]); requestAnimationFrame(function () { rest(1); }); }
   }
+  var thumbRun = 0;
   // Le bouton principal : reprendre là où l'on en est. Dessous, le défi du jour.
   function renderMain(open) {
     var done = 0, perfect = 0; LEVELS.forEach(function (l) { if (save.best[l.id]) done++; if (starsOf(l) === 3) perfect++; });
