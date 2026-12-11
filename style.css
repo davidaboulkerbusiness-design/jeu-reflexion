@@ -303,6 +303,9 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2.5px solid var(--lamp
   background: radial-gradient(circle at 35% 28%, var(--stone-a), var(--stone-b) 50%, var(--stone-c));
   box-shadow: 0 0 calc(var(--c) * .34) var(--stone-halo), inset calc(var(--c) * -.03) calc(var(--c) * -.05) calc(var(--c) * .1) rgba(0, 0, 0, .2);
 }
+.stone.ghost { z-index: 2; }
+.stone.ghost .body { background: none; box-shadow: inset 0 0 0 calc(var(--c) * .035) var(--ink), 0 0 calc(var(--c) * .3) var(--stone-halo); }
+.stone.ghost .shadow { display: none; }
 .stone.ease { transition: transform .22s var(--ease-out); }
 .fx { position: absolute; z-index: 2; pointer-events: none; }
 

@@ -537,8 +537,32 @@
     document.querySelector('[data-act=undo]').disabled = n === 0;
   }
   function say(t) { $('msg').textContent = t; }
-  var hintEl = null;
-  function clearHint() { if (hintEl) { hintEl.remove(); hintEl = null; } }
+  var hintEls = [];
+  function clearHint() { hintEls.forEach(function (el) { el.remove(); }); hintEls = []; }
+  // L'indice se montre : une pierre fantôme joue le prochain coup, deux fois, puis s'efface.
+  function ghost(dir) {
+    var L = game.L, c = game.c, ns = E.move(L, game.state, dir, true);
+    if (!ns) return;
+    ns.paths.forEach(function (p) {
+      if (!p.steps.length) return;
+      var el = document.createElement('div'); el.className = 'stone ghost';
+      el.innerHTML = '<i class="shadow"></i><i class="body"></i>';
+      var at = function (cell) { return 'translate(' + (cell % L.w) * c + 'px,' + ((cell / L.w) | 0) * c + 'px)'; };
+      var frames = [{ transform: at(p.from), opacity: 0, offset: 0 }, { transform: at(p.from), opacity: 0.6, offset: 0.12 }], n = p.steps.length;
+      p.steps.forEach(function (ev, i) {
+        var o = 0.12 + 0.6 * (i + 1) / n;
+        if (ev.via !== undefined) {
+          frames.push({ transform: at(ev.via), opacity: 0.6, offset: o - 0.02 }, { transform: at(ev.via), opacity: 0, offset: o - 0.01 }, { transform: at(ev.to), opacity: 0.6, offset: o });
+        } else frames.push({ transform: at(ev.to), opacity: 0.6, offset: o });
+      });
+      frames.push({ transform: at(p.steps[n - 1].to), opacity: 0, offset: 1 });
+      game.el.appendChild(el); hintEls.push(el);
+      if (!el.animate || calm()) { el.style.transform = at(p.steps[n - 1].to); el.style.opacity = 0.5; return; }
+      el.style.opacity = 0;
+      var a = el.animate(frames, { duration: 900 + 90 * n, iterations: 2, easing: 'ease-in-out' });
+      a.onfinish = function () { el.remove(); };
+    });
+  }
 
   function swipe(dir) {
     if (cur < 0 || $('game').hidden || sheetOpen()) return;
@@ -581,7 +605,7 @@
     if (!res || !res.moves) { say('Impasse. Annule un coup ou recommence.'); return; }
     var dir = res.moves[0], names = { U: 'vers le haut', D: 'vers le bas', L: 'vers la gauche', R: 'vers la droite' };
     say('Indice : glisse ' + names[dir] + '. Encore ' + res.moves.length + (res.moves.length > 1 ? ' coups.' : ' coup.'));
-    $('board').dataset.hint = dir;
+    Sound.hint(); ghost(dir);
   }
   function next() {
     closeSheet(true);
