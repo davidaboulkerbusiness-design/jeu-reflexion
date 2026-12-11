@@ -59,7 +59,7 @@
     var moved = false, paths = trace ? [] : null;
     for (var oi = 0; oi < order.length; oi++) {
       var i = order[oi], x = stones[i] % w, y = (stones[i] / w) | 0;
-      var steps = [], from = stones[i], guard = 0;
+      var steps = [], from = stones[i], guard = 0, usedPortals = '';
       while (guard++ < 256) {
         var nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) break;
@@ -70,8 +70,14 @@
         var cur = y * w + x, ev = trace ? { to: n } : null;
         if (type[cur] === GLASS) { broken |= (1 << L.glassIdx[cur]); if (ev) ev.brk = cur; }
         if (t === PORTAL) {
-          var out = L.portalTo[n];
-          if (out !== undefined && !occupied(stones, out, i)) { if (ev) { ev.via = n; ev.to = out; } n = out; }
+          // Une paire de portails ne sert qu'une fois par geste : ensuite c'est du sol.
+          // Sans cette règle, deux paires peuvent se renvoyer la pierre sans fin.
+          var out = L.portalTo[n], pn = L.portalName[n];
+          if (out !== undefined && usedPortals.indexOf(pn) < 0 && !occupied(stones, out, i)) {
+            usedPortals += pn;
+            if (ev) { ev.via = n; ev.to = out; }
+            n = out;
+          }
         }
         if (type[n] === LAMP) { lamps ^= (1 << L.lampIdx[n]); if (ev) ev.lamp = n; }
         stones[i] = n; x = n % w; y = (n / w) | 0;

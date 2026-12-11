@@ -36,7 +36,7 @@ test('la page est prête pour l’iPhone', () => {
 });
 
 test('aucun point d’exclamation dans les textes', () => {
-  for (const f of ['IDEE.md', 'README.md', 'manifest.webmanifest']) assert.ok(!read(f).includes('!'), f);
+  for (const f of ['IDEE.md', 'README.md', 'AMBITION.md', 'manifest.webmanifest']) assert.ok(!read(f).includes('!'), f);
   const html = read('index.html').replace('<!doctype html>', '');
   assert.ok(!html.includes('!'), 'index.html');
   // Dans le code, on ne regarde que les chaînes de caractères.
@@ -47,7 +47,7 @@ test('aucun point d’exclamation dans les textes', () => {
 });
 
 test('aucune ressource externe : le jeu ne dépend d’aucun serveur tiers', () => {
-  for (const f of ['index.html', 'style.css', 'app.js', 'engine.js', 'sw.js']) {
+  for (const f of ['index.html', 'style.css', 'app.js', 'engine.js', 'sw.js', 'fx.js', 'audio.js', 'haptics.js', 'daily.js', 'levels.js']) {
     assert.ok(!/https?:\/\//.test(read(f)), f + ' contient une adresse externe');
   }
 });

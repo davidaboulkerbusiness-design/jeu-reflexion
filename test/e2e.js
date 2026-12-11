@@ -1,18 +1,22 @@
-/* Essai de bout en bout sur écran d'iPhone (390 px, puis 375 x 667).
-   Joue les 5 premiers niveaux en glissant, puis vérifie le tactile réel, le clavier, annuler,
-   recommencer, indice, impasse, étoiles, sauvegarde, mode sombre, petit écran et hors ligne.
+/* Essai de bout en bout, comme un joueur : écrans d'iPhone de 320, 375 et 390 px.
+   Premier lancement, geste tactile réel, niveaux joués, clavier, annuler, recommencer, indice, impasse,
+   enchaînement rapide, reprise, défi du jour, réglages, progression, remise à zéro, fin, tailles d'écran, hors ligne.
    Usage : node test/e2e.js [dossier de captures] */
 'use strict';
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 const assert = require('assert');
 const E = require('../engine.js');
 const { LEVELS } = require('../levels.js');
+const { DAILY } = require('../daily.js');
 const SHOTS = process.argv[2] || path.join(__dirname, 'captures');
 const PORT = 8123, URL = `http://localhost:${PORT}/`;
 const VEC = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };
 const KEY = { U: 'ArrowUp', D: 'ArrowDown', L: 'ArrowLeft', R: 'ArrowRight' };
+const SEEN = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1 };
+const SIZES = [[320, 568], [375, 667], [390, 844]];
 let step = 'démarrage';
 const say = (s) => { step = s; console.log('·', s); };
 
@@ -34,199 +38,356 @@ function findDeadEnd() {
   }
   throw new Error('aucune impasse trouvée');
 }
+function todayIndex() {
+  const d = new Date(), cum = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
+  return cum[d.getMonth()] + d.getDate() - 1;
+}
 
 (async () => {
+  fs.mkdirSync(SHOTS, { recursive: true });
   const server = spawn('python3', ['-m', 'http.server', String(PORT)], { cwd: path.join(__dirname, '..'), stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 800));
   const browser = await chromium.launch();
-  try {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const errors = [];
+  async function open(w, h, theme, state) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: theme || 'dark' });
     const page = await ctx.newPage();
-    const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto(URL);
+    if (state) {
+      await page.evaluate((s) => localStorage.setItem('sillage.v2', JSON.stringify(s)), state);
+      await page.reload();
+    }
+    await page.waitForTimeout(900);
+    return { ctx, page };
+  }
+  const solved = (n, moves) => { const best = {}; for (let i = 1; i <= n; i++) best[i] = moves || LEVELS[i - 1].min; return best; };
+  const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('sillage.v2')));
+  const fits = async (page, what) => {
+    const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+    assert.ok(m.sw <= m.iw, `${what} : la page déborde en largeur (${m.sw} > ${m.iw})`);
+  };
+  try {
+    /* ---------- 1. Premier lancement, au doigt ---------- */
+    let { ctx, page } = await open(390, 844);
     const shot = (n) => page.screenshot({ path: path.join(SHOTS, n + '.png') });
     const text = (sel) => page.textContent(sel);
-    const settle = () => page.waitForTimeout(700);
-    const swipe = async (d) => { // glisser à la souris (événements pointeur)
-      const [dx, dy] = VEC[d];
-      await page.mouse.move(195, 430); await page.mouse.down();
-      await page.mouse.move(195 + dx * 30, 430 + dy * 30, { steps: 3 });
-      await page.mouse.move(195 + dx * 90, 430 + dy * 90, { steps: 3 });
-      await page.mouse.up(); await settle();
-    };
+    const settle = (ms) => page.waitForTimeout(ms || 700);
     const cdp = await ctx.newCDPSession(page);
     const touch = async (d, x = 195, y = 430) => { // vrai doigt : événements tactiles du navigateur
       const [dx, dy] = VEC[d];
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-      for (let i = 1; i <= 4; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * 18 * i, y: y + dy * 18 * i }] });
+      for (const k of [20, 50, 90]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * k, y: y + dy * k }] });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await settle();
     };
-    const open = async (n) => { await page.locator('.lv').nth(n - 1).click(); await page.waitForTimeout(250); };
-    const liveStars = () => page.locator('#live-stars i.on').count();
+    const keys = async (seq, ms) => { for (const d of seq) { await page.keyboard.press(KEY[d]); await settle(ms); } };
+    const goLevel = async (id) => { await page.evaluate((i) => document.querySelector(`.lv[data-level="${i}"]`).click(), id - 1); await settle(900); };
+    const home = async () => { await page.evaluate(() => document.querySelector('#game [data-act=home]').click()); await settle(900); };
 
-    say('accueil : 40 niveaux, 3 ouverts, pas de débordement');
-    await page.goto(URL); await page.waitForTimeout(300);
-    assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth), 390);
-    await shot('00-accueil');
-    assert.strictEqual(await page.locator('.lv').count(), 40);
-    assert.strictEqual(await page.locator('.lv:not(.locked)').count(), 3);
-    assert.ok(await page.locator('.lv').nth(5).isDisabled(), 'niveau verrouillé non cliquable');
+    say('premier lancement : seulement le titre, la pierre et cinq lanternes');
+    assert.ok(await page.isVisible('#hero-board'));
+    assert.ok(!(await page.isVisible('#chapters')), 'la liste des niveaux est cachée au premier lancement');
+    assert.ok(await page.isVisible('.hand'), 'la main fantôme montre le geste');
+    await fits(page, 'premier écran');
+    await shot('01-premier-lancement');
 
-    say('niveau 1 : le geste est montré d’emblée');
-    await open(1);
-    assert.strictEqual(await page.getAttribute('#hint-arrow', 'data-dir'), 'R');
-    assert.match(await text('#msg'), /Glisse le doigt/);
+    say('un geste du doigt vers la droite allume tout et ouvre le niveau 1');
+    const box = await page.locator('#hero-board').boundingBox();
+    await touch('R', 120, box.y + box.height / 2);
+    await settle(1500);
+    assert.ok(await page.isVisible('#game'), 'le jeu doit s’ouvrir après le premier geste');
+    assert.strictEqual(await text('#lvl-name'), 'Niveau 1');
+    assert.ok(await page.isVisible('#board .hand'), 'la main guide le premier coup du niveau 1');
+    await shot('02-niveau-1');
 
-    for (let i = 0; i < 5; i++) {
-      const lv = LEVELS[i];
-      say(`niveau ${lv.id} joué en glissant (${lv.sol})`);
-      await page.waitForTimeout(250);
-      assert.strictEqual(await text('#lvl-name'), 'Niveau ' + lv.id);
-      assert.strictEqual(await liveStars(), 3);
-      await shot(`0${i + 1}-niveau-debut`);
-      if (i === 1) { // annuler puis indice
-        await swipe(lv.sol[0]);
-        assert.strictEqual((await text('#moves')) + ' ' + (await text('#moves-word')), '1 coup');
-        await page.click('[data-act=undo]'); await page.waitForTimeout(300);
-        assert.strictEqual(await text('#moves'), '0');
-        assert.ok(await page.locator('[data-act=undo]').isDisabled());
-        await page.click('[data-act=hint]'); await page.waitForTimeout(500);
-        assert.strictEqual(await page.getAttribute('#hint-arrow', 'data-dir'), lv.sol[0], 'indice = premier coup du solveur');
-        assert.match(await text('#msg'), /Encore 2 coups/);
-        await shot('02-indice');
-      }
-      if (i === 2) { // trop de coups : les étoiles à portée baissent, puis recommencer
-        for (let k = 0; k < 12 && +(await text('#moves')) <= lv.min; k++) await swipe('LURD'[k % 4]);
-        assert.ok(await liveStars() < 3, 'au-delà du minimum, moins de 3 étoiles à portée');
-        await shot('03-etoiles-en-baisse');
-        if (await page.locator('#win:not([hidden])').count()) await page.click('#win [data-act=restart]');
-        else await page.click('.bar [data-act=restart]');
-        await page.waitForTimeout(300);
-        assert.strictEqual(await text('#moves'), '0');
-        assert.strictEqual(await liveStars(), 3);
-      }
-      for (const [k, d] of [...lv.sol].entries()) {
-        await swipe(d);
-        if (k === 0 && i >= 3) await shot(`0${i + 1}-niveau-milieu`);
-      }
-      await page.waitForSelector('#win:not([hidden])');
-      await page.waitForTimeout(900);
-      assert.strictEqual(await page.locator('#win-stars i.on').count(), 3, '3 étoiles au minimum');
-      assert.match(await text('#win-text'), /le minimum, parfait/);
-      await shot(`0${i + 1}-niveau-gagne`);
-      await page.click('[data-act=next]');
+    say('niveau 1 au doigt : victoire parfaite');
+    await touch(LEVELS[0].sol[0]);
+    await settle(1600);
+    assert.ok(await page.isVisible('#sheet'), 'la feuille de victoire apparaît');
+    assert.strictEqual(await text('#sheet-title'), 'Parfait');
+    assert.strictEqual((await stored(page)).best[1], 1);
+    await shot('03-victoire');
+
+    say('niveaux 2 à 5 : suivant, puis la solution du solveur au doigt');
+    for (let id = 2; id <= 5; id++) {
+      await page.click('[data-act=next]'); await settle(900);
+      assert.strictEqual(await text('#lvl-name'), 'Niveau ' + id);
+      for (const d of LEVELS[id - 1].sol) await touch(d);
+      await settle(1500);
+      assert.strictEqual(await text('#sheet-title'), 'Parfait', 'niveau ' + id);
     }
+    assert.deepStrictEqual(Object.keys((await stored(page)).best).length, 5);
 
-    say('niveau 6 au clavier, avec annulation');
-    await page.waitForTimeout(250);
-    const wrong = 'URDL'.split('').find((d) => d !== LEVELS[5].sol[0] && E.move(E.parse(LEVELS[5].rows), E.parse(LEVELS[5].rows).init, d));
-    await page.keyboard.press(KEY[wrong]); await settle();
-    assert.strictEqual(await text('#moves'), '1');
-    await page.keyboard.press('u'); await page.waitForTimeout(300);
-    assert.strictEqual(await text('#moves'), '0');
-    for (const d of LEVELS[5].sol) { await page.keyboard.press(KEY[d]); await settle(); }
-    await page.waitForSelector('#win:not([hidden])');
-    await page.keyboard.press('Enter');
+    say('accueil : bouton Continuer, défi du jour, miniatures');
+    await page.click('[data-act=next]'); await settle(600); await home();
+    assert.match(await text('.cta'), /Continuer/);
+    assert.match(await text('.cta'), /Niveau 6/);
+    assert.ok(await page.isVisible('.daily'));
+    assert.strictEqual(await page.locator('.lv.perfect').count(), 5);
+    assert.ok(await page.locator('.lv[data-level="12"]').isDisabled(), 'les niveaux lointains restent verrouillés');
+    await fits(page, 'accueil');
+    await shot('04-accueil');
+    await ctx.close();
 
-    say('niveau 7 au doigt (événements tactiles réels), geste parti du bord de l’écran');
-    await page.waitForTimeout(250);
-    assert.strictEqual(await text('#lvl-name'), 'Niveau 7');
-    for (const [k, d] of [...LEVELS[6].sol].entries()) await touch(d, k % 2 ? 100 : 195, k % 2 ? 250 : 600);
-    await page.waitForSelector('#win:not([hidden])');
-    assert.strictEqual(await page.locator('#win-stars i.on').count(), 3);
-    await page.keyboard.press('Escape');
+    /* ---------- 2. Les commandes ---------- */
+    ({ ctx, page } = await open(390, 844, 'dark', { best: solved(10), first: false, seen: {} }));
+    const P = page;
+    const shot2 = (n) => P.screenshot({ path: path.join(SHOTS, n + '.png') });
+    const k2 = async (seq, ms) => { for (const d of seq) { await P.keyboard.press(KEY[d]); await P.waitForTimeout(ms || 700); } };
+    const go2 = async (id) => { await P.evaluate((i) => document.querySelector(`.lv[data-level="${i}"]`).click(), id - 1); await P.waitForTimeout(900); };
+    const home2 = async () => { await P.evaluate(() => document.querySelector('#game [data-act=home]').click()); await P.waitForTimeout(900); };
 
-    say('sauvegarde après rechargement');
-    await page.reload(); await page.waitForTimeout(300);
-    assert.strictEqual(await text('#total-stars'), '21');
-    assert.strictEqual(await page.locator('.lv:not(.locked)').count(), 10);
-    await shot('10-accueil-progression');
+    say('nouveau chapitre : la carte de présentation apparaît une seule fois');
+    await go2(11);
+    assert.strictEqual(await P.textContent('#sheet-title'), 'Murs');
+    assert.ok(await P.isVisible('#demo-board'));
+    await P.waitForTimeout(1200); await shot2('05-presentation-murs');
+    await P.click('.btn[data-act=close-sheet]'); await P.waitForTimeout(400);
+    assert.ok(await P.isVisible('#board .hand'), 'main fantôme sur le premier niveau du chapitre 2');
+    await home2(); await go2(11);
+    assert.ok(!(await P.isVisible('#sheet')), 'la présentation ne revient pas');
 
-    say('mode sombre et son coupé, gardés après rechargement');
-    await page.click('#home [data-act=theme]');
-    await page.click('#home [data-act=sound]');
-    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
-    await page.waitForTimeout(400);
-    await shot('11-accueil-sombre');
-    await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('sillage.v1')); for (let i = 1; i <= 40; i++) s.best[i] = s.best[i] || 99; localStorage.setItem('sillage.v1', JSON.stringify(s)); });
-    await page.reload(); await page.waitForTimeout(300);
-    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
-    assert.strictEqual(await page.getAttribute('#home [data-act=sound]', 'aria-pressed'), 'false');
+    say('clavier, annuler, recommencer');
+    const lv12 = LEVELS[11];
+    await home2(); await go2(12);
+    await k2(lv12.sol.slice(0, 2));
+    assert.strictEqual(await P.textContent('#moves'), '2');
+    await P.click('[data-act=undo]'); await P.waitForTimeout(400);
+    assert.strictEqual(await P.textContent('#moves'), '1');
+    await P.keyboard.press('u'); await P.waitForTimeout(400);
+    assert.strictEqual(await P.textContent('#moves'), '0');
+    assert.ok(await P.locator('[data-act=undo]').isDisabled());
+    await k2(lv12.sol.slice(0, 1));
+    await P.click('[data-act=restart]'); await P.waitForTimeout(400);
+    assert.strictEqual(await P.textContent('#moves'), '0');
 
-    say('chaque idée : trois coups de la solution, puis l’indice donne le quatrième');
-    for (const n of [12, 17, 24, 28, 33, 38]) {
-      await open(n);
-      await shot(`2-niveau-${n}-sombre`);
-      for (const d of LEVELS[n - 1].sol.slice(0, 3)) await swipe(d);
-      await shot(`2-niveau-${n}-apres-3-coups`);
-      await page.click('[data-act=hint]'); await page.waitForTimeout(300);
-      assert.strictEqual(await page.getAttribute('#hint-arrow', 'data-dir'), LEVELS[n - 1].sol[3]);
-      await page.click('[data-act=home]'); await page.waitForTimeout(150);
+    say('indice : une pierre fantôme et un texte, qui suivent la solution');
+    await P.click('[data-act=hint]'); await P.waitForTimeout(350);
+    assert.ok(await P.locator('.stone.ghost').count() >= 1, 'pierre fantôme');
+    assert.match(await P.textContent('#msg'), /Indice : glisse/);
+    await shot2('06-indice');
+    const names = { U: 'haut', D: 'bas', L: 'gauche', R: 'droite' };
+    for (let i = 0; i < lv12.min; i++) { // suivre les indices jusqu'au bout doit gagner au minimum
+      await P.keyboard.press('h'); await P.waitForTimeout(150);
+      const msg = await P.textContent('#msg');
+      const d = Object.keys(names).find((c) => msg.includes(names[c]));
+      await k2(d);
     }
+    await P.waitForTimeout(1500);
+    assert.strictEqual(await P.textContent('#sheet-title'), 'Parfait', 'les indices mènent à la solution minimale');
 
-    say('l’accueil retrouve le dernier niveau joué');
-    assert.ok(await page.evaluate(() => window.scrollY) > 100);
-    assert.ok(await page.locator('.lv').nth(37).isVisible());
-    const box = await page.locator('.lv').nth(37).boundingBox();
-    assert.ok(box.y > 0 && box.y + box.height < 844, 'niveau 38 dans l’écran');
+    say('trop de coups : moins d’étoiles, et le texte le dit');
+    await P.keyboard.press('r'); await P.waitForTimeout(500);
+    const L12 = E.parse(lv12.rows);
+    let slow = null; // une victoire plus longue que le minimum : un premier coup différent, puis le solveur
+    const prefixes = [];
+    for (const a of E.DIR_KEYS) { prefixes.push(a); for (const b of E.DIR_KEYS) prefixes.push(a + b); }
+    for (const pre of prefixes) {
+      let s1 = L12.init;
+      for (const d of pre) s1 = s1 && E.move(L12, s1, d);
+      if (!s1 || E.won(L12, s1)) continue;
+      const res = E.solve(L12, s1);
+      if (res && res.moves && pre.length + res.moves.length > lv12.min) { slow = pre + res.moves; break; }
+    }
+    assert.ok(slow, 'il existe une victoire plus longue que le minimum');
+    await k2(slow);
+    await P.waitForTimeout(1500);
+    assert.strictEqual(await P.textContent('#sheet-title'), 'Niveau réussi');
+    assert.match(await P.textContent('#sheet .lead'), new RegExp('Le parfait est en ' + lv12.min));
+    assert.strictEqual((await stored(P)).best[12], lv12.min, 'le meilleur score n’est pas écrasé par un moins bon');
+    await shot2('07-reussi-sans-parfait');
+    await P.keyboard.press('Escape'); await P.waitForTimeout(400);
 
-    say('impasse : l’indice le dit, annuler en sort');
+    say('gestes enchaînés très vite : aucun n’est perdu');
+    await home2(); await go2(13);
+    const lv13 = LEVELS[12], L13 = E.parse(lv13.rows);
+    for (const d of lv13.sol.slice(0, 3)) await P.keyboard.press(KEY[d]);
+    await P.waitForTimeout(1800);
+    let s13 = L13.init; for (const d of lv13.sol.slice(0, 3)) s13 = E.move(L13, s13, d);
+    assert.strictEqual(await P.evaluate(() => window.__sillage.game.state.lamps), s13.lamps);
+    assert.strictEqual(await P.textContent('#moves'), '3');
+
+    say('reprise exacte après fermeture');
+    await P.reload(); await P.waitForTimeout(900);
+    assert.match(await P.textContent('.cta'), /Reprendre/);
+    assert.match(await P.textContent('.cta'), /Niveau 13 · 3 coups joués/);
+    await shot2('08-reprendre');
+    await P.click('.cta'); await P.waitForTimeout(900);
+    assert.strictEqual(await P.textContent('#moves'), '3');
+    assert.strictEqual(await P.evaluate(() => window.__sillage.game.state.lamps), s13.lamps);
+    await P.click('[data-act=undo]'); await P.waitForTimeout(300);
+    assert.strictEqual(await P.textContent('#moves'), '2', 'on peut encore annuler après une reprise');
+    await ctx.close();
+
+    say('impasse sur un niveau à verre : le jeu le dit');
     const dead = findDeadEnd();
-    await open(dead.id);
-    for (const d of dead.seq) { await page.keyboard.press(KEY[d]); await settle(); }
+    ({ ctx, page } = await open(390, 844, 'dark', { best: solved(60), first: false, seen: SEEN }));
+    await page.evaluate((i) => document.querySelector(`.lv[data-level="${i}"]`).click(), dead.id - 1); await page.waitForTimeout(900);
+    for (const d of dead.seq) { await page.keyboard.press(KEY[d]); await page.waitForTimeout(700); }
     await page.click('[data-act=hint]'); await page.waitForTimeout(300);
-    assert.match(await text('#msg'), /Impasse/);
-    assert.strictEqual(await page.locator('#hint-arrow').count(), 0);
-    await shot('30-impasse');
-    await page.click('[data-act=undo]'); await page.waitForTimeout(300);
-    await page.click('[data-act=hint]'); await page.waitForTimeout(300);
-    assert.strictEqual(await page.locator('#hint-arrow').count(), 1, 'après annulation, il y a de nouveau un bon coup');
-    await page.click('.bar [data-act=restart]'); await page.waitForTimeout(300);
-    assert.strictEqual(await page.locator('.cell.glass.broken').count(), 0, 'recommencer répare le verre');
-    await page.click('[data-act=home]');
+    assert.match(await page.textContent('#msg'), /Impasse/);
+    await page.screenshot({ path: path.join(SHOTS, '09-impasse.png') });
+    await ctx.close();
 
-    say('dernier niveau : 16 coups, fin du jeu');
-    await page.click('#home [data-act=theme]');
-    await open(40);
-    await shot('3-niveau-40-clair');
-    for (const d of LEVELS[39].sol) await swipe(d);
-    await page.waitForSelector('#win:not([hidden])'); await page.waitForTimeout(900);
-    assert.strictEqual(await text('#win-title'), 'Dernier niveau réussi');
-    assert.strictEqual(await text('#next-btn'), 'Niveaux');
-    await shot('3-niveau-40-gagne');
-    await page.click('[data-act=next]');
-    assert.ok(await page.locator('#home').isVisible());
+    /* ---------- 3. Défi du jour ---------- */
+    say('défi du jour : joué, réussi, série de un jour');
+    ({ ctx, page } = await open(390, 844, 'dark', { best: solved(10), first: false, seen: SEEN }));
+    const today = DAILY[todayIndex()];
+    await page.click('[data-act=daily]'); await page.waitForTimeout(900);
+    assert.strictEqual(await page.textContent('#lvl-group'), 'Défi du jour');
+    for (const d of today[2]) { await page.keyboard.press(KEY[d]); await page.waitForTimeout(700); }
+    await page.waitForTimeout(1600);
+    assert.strictEqual(await page.textContent('#sheet-title'), 'Parfait');
+    assert.match(await page.textContent('#sheet .lead'), /Série de 1 jour/);
+    assert.ok(await page.isVisible('[data-act=share]'));
+    await page.screenshot({ path: path.join(SHOTS, '10-defi-reussi.png') });
+    await page.click('[data-act=next]'); await page.waitForTimeout(900);
+    assert.match(await page.textContent('.daily'), /Réussi en/);
+    assert.strictEqual((await stored(page)).daily.streak, 1);
+    await page.screenshot({ path: path.join(SHOTS, '11-accueil-defi.png') });
 
-    say('petit écran (375 x 667) : plateau 7 x 7 et boutons tiennent sans défilement');
-    await page.setViewportSize({ width: 375, height: 667 });
-    await open(40);
-    const g = await page.evaluate(() => {
-      const r = (s) => document.querySelector(s).getBoundingClientRect();
-      return { board: r('#board'), bar: r('.bar'), counter: r('.counter'), sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight };
-    });
-    assert.strictEqual(g.sw, 375); assert.strictEqual(g.sh, 667);
-    assert.ok(g.board.top >= g.counter.bottom && g.board.bottom <= g.bar.top, 'le plateau ne chevauche rien');
-    assert.ok(g.bar.bottom <= 667 && g.board.width / 7 >= 44, 'cases assez grandes');
-    await shot('4-petit-ecran');
-    await page.click('[data-act=home]');
-    await page.setViewportSize({ width: 390, height: 844 });
+    /* ---------- 4. Réglages, règles, progression, remise à zéro ---------- */
+    say('réglages : chaque choix est appliqué et gardé');
+    await page.click('#home [data-act=settings]'); await page.waitForTimeout(500);
+    await page.click('[data-act=sound]'); await page.click('[data-act=haptics]'); await page.click('[data-act=motion]');
+    await page.click('[data-act=theme][data-v=light]'); await page.waitForTimeout(300);
+    let st = await stored(page);
+    assert.deepStrictEqual([st.sound, st.haptics, st.motion, st.theme], [false, false, 'reduced', 'light']);
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.motion), 'reduced');
+    assert.strictEqual(await page.getAttribute('[data-act=sound]', 'aria-checked'), 'false');
+    await page.screenshot({ path: path.join(SHOTS, '12-reglages-papier.png') });
+    await page.reload(); await page.waitForTimeout(900);
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.theme), 'light', 'le thème survit au rechargement');
+    await page.click('#home [data-act=settings]'); await page.waitForTimeout(400);
+    await page.click('[data-act=rules]'); await page.waitForTimeout(400);
+    assert.strictEqual(await page.textContent('#sheet-title'), 'Comment jouer');
+    assert.strictEqual(await page.locator('.rules li').count(), 7);
+    await page.click('.btn[data-act=close-sheet]'); await page.waitForTimeout(400);
 
-    say('hors ligne : le service worker ressert tout le jeu');
+    say('progression : les chiffres correspondent à la sauvegarde');
+    await page.click('#home [data-act=stats]'); await page.waitForTimeout(400);
+    const tiles = await page.locator('.tile-stat b').allTextContents();
+    assert.match(tiles[0], /^10 \/ 80/); assert.match(tiles[1], /^30 \/ 240/); assert.strictEqual(tiles[2], '10');
+    assert.strictEqual(tiles[3], '1'); assert.strictEqual(tiles[4], '1');
+    await page.screenshot({ path: path.join(SHOTS, '13-progression.png') });
+    await page.click('.btn[data-act=close-sheet]'); await page.waitForTimeout(400);
+
+    say('remise à zéro : demandée, confirmée, effective');
+    await page.click('#home [data-act=settings]'); await page.waitForTimeout(400);
+    await page.click('[data-act=reset-ask]'); await page.waitForTimeout(400);
+    await page.click('.btn[data-act=close-sheet]'); await page.waitForTimeout(400);
+    assert.strictEqual(Object.keys((await stored(page)).best).length, 10, 'Garder ne supprime rien');
+    await page.click('#home [data-act=settings]'); await page.waitForTimeout(400);
+    await page.click('[data-act=reset-ask]'); await page.waitForTimeout(400);
+    await page.click('[data-act=reset-do]'); await page.waitForTimeout(700);
+    st = await stored(page);
+    assert.strictEqual(Object.keys(st.best).length, 0);
+    assert.strictEqual(st.theme, 'light', 'les réglages sont conservés');
+    assert.ok(!(await page.isVisible('#chapters')), 'retour au premier écran');
+    await ctx.close();
+
+    /* ---------- 5. La fin ---------- */
+    say('dernier niveau manquant : écran de fin');
+    ({ ctx, page } = await open(390, 844, 'dark', { best: solved(79, 99), first: false, seen: SEEN }));
+    await page.evaluate(() => document.querySelector('.lv[data-level="79"]').click()); await page.waitForTimeout(900);
+    for (const d of LEVELS[79].sol) { await page.keyboard.press(KEY[d]); await page.waitForTimeout(650); }
+    await page.waitForTimeout(2200);
+    assert.strictEqual(await page.textContent('#sheet-title'), 'Tout est allumé');
+    await page.screenshot({ path: path.join(SHOTS, '14-fin.png') });
+    await page.click('#sheet [data-act=home]'); await page.waitForTimeout(900);
+    assert.match(await page.textContent('.cta'), /Viser le parfait/);
+    await ctx.close();
+
+    /* ---------- 6. Tous les niveaux se chargent et tiennent à l'écran, aux trois largeurs ---------- */
+    for (const [w, h] of SIZES) {
+      for (const theme of ['dark', 'light']) {
+        say(`${w} px, thème ${theme === 'dark' ? 'nuit' : 'papier'} : accueil, plateaux, feuilles`);
+        ({ ctx, page } = await open(w, h, theme, { best: solved(80, 99), first: false, seen: SEEN, daily: { done: {}, last: '', streak: 0, top: 0 } }));
+        await fits(page, 'accueil ' + w);
+        await page.screenshot({ path: path.join(SHOTS, `t${w}-${theme}-accueil.png`) });
+        // Cibles tactiles : au moins 44 px.
+        const small = await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => b.offsetParent && !b.disabled)
+          .map((b) => { const r = b.getBoundingClientRect(); return { t: b.className + ' ' + (b.getAttribute('aria-label') || ''), w: Math.round(r.width), h: Math.round(r.height) }; })
+          .filter((r) => r.w < 44 || r.h < 44));
+        assert.deepStrictEqual(small, [], 'boutons trop petits à ' + w + ' px');
+        const ids = theme === 'dark' ? LEVELS.map((l) => l.id) : [1, 20, 45, 60, 80];
+        for (const id of ids) {
+          await page.evaluate((i) => document.querySelector(`.lv[data-level="${i}"]`).click(), id - 1);
+          await page.waitForTimeout(theme === 'dark' && ![1, 35, 80].includes(id) ? 120 : 700);
+          const m = await page.evaluate(() => {
+            const b = document.getElementById('board').getBoundingClientRect(), bar = document.querySelector('.bar').getBoundingClientRect(), sc = document.querySelector('.score').getBoundingClientRect();
+            return { l: b.left, r: b.right, t: b.top, bt: b.bottom, bar: bar.top, sc: sc.bottom, barB: bar.bottom, ih: innerHeight, iw: innerWidth, c: window.__sillage.game.c, sw: document.documentElement.scrollWidth };
+          });
+          assert.ok(m.l >= 0 && m.r <= m.iw + 0.5, `niveau ${id} : plateau hors écran à ${w} px`);
+          assert.ok(m.t >= m.sc - 1 && m.bt <= m.bar + 1, `niveau ${id} : plateau sous les commandes à ${w} px`);
+          assert.ok(m.barB <= m.ih + 0.5, `niveau ${id} : commandes hors écran à ${w} px`);
+          assert.ok(m.c >= 36, `niveau ${id} : cases trop petites (${m.c} px) à ${w} px`);
+          assert.ok(m.sw <= m.iw, `niveau ${id} : débordement horizontal à ${w} px`);
+          if ([1, 35, 80].includes(id) || theme === 'light') await page.screenshot({ path: path.join(SHOTS, `t${w}-${theme}-niveau-${id}.png`) });
+          await page.evaluate(() => document.querySelector('#game [data-act=home]').click());
+          await page.waitForTimeout(theme === 'dark' ? 120 : 500);
+        }
+        // Feuilles : entièrement visibles.
+        await page.waitForTimeout(600);
+        for (const act of ['settings', 'stats']) {
+          await page.click(`#home [data-act=${act}]`); await page.waitForTimeout(600);
+          const r = await page.evaluate(() => { const c = document.querySelector('.sheet-card').getBoundingClientRect(); return { t: c.top, b: c.bottom, ih: innerHeight }; });
+          assert.ok(r.t >= 0 && r.b <= r.ih + 0.5, `feuille ${act} hors écran à ${w} px`);
+          await page.screenshot({ path: path.join(SHOTS, `t${w}-${theme}-${act}.png`) });
+          await page.click('.btn[data-act=close-sheet]'); await page.waitForTimeout(400);
+        }
+        // Victoire et présentation d'un chapitre.
+        await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('sillage.v2')); s.seen = {}; localStorage.setItem('sillage.v2', JSON.stringify(s)); });
+        await page.reload(); await page.waitForTimeout(900);
+        await page.evaluate(() => document.querySelector('.lv[data-level="40"]').click()); await page.waitForTimeout(1500);
+        await page.screenshot({ path: path.join(SHOTS, `t${w}-${theme}-presentation.png`) });
+        await page.click('.btn[data-act=close-sheet]'); await page.waitForTimeout(400);
+        for (const d of LEVELS[40].sol) { await page.keyboard.press(KEY[d]); await page.waitForTimeout(650); }
+        await page.waitForTimeout(1600);
+        const r = await page.evaluate(() => { const c = document.querySelector('.sheet-card').getBoundingClientRect(); return { b: c.bottom, ih: innerHeight, title: document.getElementById('sheet-title').textContent }; });
+        assert.ok(r.b <= r.ih + 0.5 && /Parfait/.test(r.title));
+        await page.screenshot({ path: path.join(SHOTS, `t${w}-${theme}-victoire.png`) });
+        await ctx.close();
+      }
+    }
+
+    /* ---------- 7. Paysage et tablette ---------- */
+    say('téléphone à l’horizontale et tablette');
+    for (const [w, h, n] of [[844, 390, 'paysage'], [820, 1180, 'tablette']]) {
+      ({ ctx, page } = await open(w, h, 'dark', { best: solved(80, 99), first: false, seen: SEEN }));
+      await page.evaluate(() => document.querySelector('.lv[data-level="79"]').click()); await page.waitForTimeout(900);
+      const c = await page.evaluate(() => window.__sillage.game.c);
+      assert.ok(c >= 44, `${n} : cases de ${c} px`);
+      await fits(page, n);
+      await page.screenshot({ path: path.join(SHOTS, `${n}.png`) });
+      await ctx.close();
+    }
+
+    /* ---------- 8. Hors ligne ---------- */
+    say('hors ligne : tout fonctionne après un premier chargement');
+    ({ ctx, page } = await open(390, 844, 'dark', { best: solved(10), first: false, seen: SEEN }));
     await page.evaluate(() => navigator.serviceWorker.ready);
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1200);
     await ctx.setOffline(true);
-    await page.reload(); await page.waitForTimeout(400);
-    assert.strictEqual(await page.locator('.lv').count(), 40);
-    await open(1); await touch('R');
-    await page.waitForSelector('#win:not([hidden])');
-    assert.deepStrictEqual(errors.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)), [], 'aucune erreur dans la console');
-    console.log('E2E réussi. Captures dans', SHOTS);
+    await page.reload(); await page.waitForTimeout(1200);
+    assert.ok(await page.isVisible('.cta'), 'accueil hors ligne');
+    assert.ok(await page.isVisible('.daily'), 'défi du jour hors ligne');
+    await page.evaluate(() => document.querySelector('.lv[data-level="5"]').click()); await page.waitForTimeout(900);
+    for (const d of LEVELS[5].sol) { await page.keyboard.press(KEY[d]); await page.waitForTimeout(650); }
+    await page.waitForTimeout(1500);
+    assert.strictEqual(await page.textContent('#sheet-title'), 'Parfait');
+    await ctx.close();
+
+    assert.deepStrictEqual(errors, [], 'erreurs dans la console');
+    console.log('\nTout est vert. Captures dans', SHOTS);
   } catch (e) {
-    console.error('ÉCHEC à l’étape :', step);
-    throw e;
+    console.error('\nÉCHEC à l’étape « ' + step + ' »\n', e);
+    process.exitCode = 1;
   } finally {
-    await browser.close(); server.kill();
+    await browser.close();
+    server.kill();
   }
-})().catch((e) => { console.error(e); process.exit(1); });
+})();
