@@ -175,6 +175,26 @@
     return on;
   };
 
+  /* Victoire : une vague de lumière part de la pierre et gagne les lanternes, de proche en proche. */
+  Board.prototype.celebrate = function () {
+    var self = this, L = this.L, fx = this.fx, p = this.state.stones[0], px = p % L.w, py = (p / L.w) | 0, lamps = [];
+    for (var i = 0; i < L.type.length; i++) if (L.type[i] === E.LAMP) {
+      var x = i % L.w, y = (i / L.w) | 0;
+      lamps.push({ i: i, x: x, y: y, d: Math.sqrt((x - px) * (x - px) + (y - py) * (y - py)) });
+    }
+    lamps.sort(function (a, b) { return a.d - b.d; });
+    var still = calm(), step = Math.min(70, 520 / Math.max(1, lamps.length));
+    clearTimeout(this.cheerTimer);
+    lamps.forEach(function (l, k) {
+      var el = self.cells[l.i];
+      el.classList.remove('cheer'); el.style.setProperty('--wd', (still ? 0 : k * step) + 'ms');
+      void el.offsetWidth; el.classList.add('cheer');
+      if (fx && !still) setTimeout(function () { if (self.L === L && E.won(L, self.state)) fx.embers(l.x, l.y, 6); }, k * step);
+    });
+    this.cheerTimer = setTimeout(function () { lamps.forEach(function (l) { if (self.cells[l.i]) self.cells[l.i].classList.remove('cheer'); }); }, lamps.length * step + 1100);
+    return lamps.length * step;
+  };
+
   /* La glissade. La pierre prend son élan, file à vitesse constante en s'étirant,
      puis s'écrase contre l'obstacle et rebondit. Les lanternes basculent à son passage. */
   var ACC = 0.34;                                  // part du trajet passée à accélérer
@@ -511,6 +531,7 @@
   // Compteur de coups et étoiles encore à portée.
   function counter() {
     var n = game.history.length, st = E.stars(Math.max(n, level.min), level.min);
+    document.querySelector('.score').classList.remove('won');
     $('moves').textContent = n;
     $('live-stars').innerHTML = dots(st);
     document.querySelector('[data-act=undo]').disabled = n === 0;
@@ -525,19 +546,23 @@
   }
   function finish() {
     var n = game.history.length, st = E.stars(n, level.min);
-    if (!save.best[level.id] || n < save.best[level.id]) { save.best[level.id] = n; persist(); }
+    var prev = save.best[level.id], record = !!prev && n < prev;
+    if (!prev || n < prev) { save.best[level.id] = n; persist(); }
     var last = cur === LEVELS.length - 1;
+    var wave = game.celebrate();
+    Sound.win(st); Haptic.win();
+    document.querySelector('.score').classList.add('won');
     setTimeout(function () {
       if (cur < 0 || !E.won(game.L, game.state)) return;
-      Sound.win(st); Haptic.win();
       openSheet(
         '<div class="stars big">' + dots(st) + '</div>' +
         '<h2 id="sheet-title">' + (st === 3 ? 'Parfait' : 'Niveau réussi') + '</h2>' +
-        '<p class="lead">' + n + (n > 1 ? ' coups' : ' coup') + (st === 3 ? ', le minimum.' : '. Le parfait est en ' + level.min + '.') + '</p>' +
+        '<p class="lead">' + n + (n > 1 ? ' coups' : ' coup') + (st === 3 ? ', le minimum.' : '. Le parfait est en ' + level.min + '.') +
+        (record ? '<br><span class="record">Nouveau record</span>' : '') + '</p>' +
         '<div class="row"><button class="btn square" data-act="restart" aria-label="Rejouer">' + ICON.restart + '</button>' +
         '<button class="btn primary" data-act="next" autofocus>' + (last ? 'Niveaux' : 'Suivant') + '</button></div>',
         { soft: true, kind: 'win', onClose: function () { game.reset(); counter(); } });
-    }, 420);
+    }, calm() ? 250 : 520 + wave);
   }
   function undo() {
     if (sheetOpen()) return;

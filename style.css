@@ -253,6 +253,14 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2.5px solid var(--lamp
 .ring.go { animation: ring .55s var(--ease-out); }
 .ring.out { border-color: var(--lamp-off); animation: ring .4s var(--ease-out) reverse; }
 @keyframes ring { from { opacity: .9; transform: scale(.5); } to { opacity: 0; transform: scale(1.9); } }
+/* Victoire : chaque lanterne bat une fois, l'une après l'autre. */
+.cell.cheer .core { animation: cheer .75s var(--spring) var(--wd, 0s) both; }
+.cell.cheer .glow { animation: cheer-glow 1s ease-out var(--wd, 0s) both; }
+@keyframes cheer { 0% { transform: scale(1.42); } 30% { transform: scale(2.05); } 100% { transform: scale(1.42); } }
+@keyframes cheer-glow { 0% { opacity: 1; transform: none; } 30% { opacity: 1; transform: scale(1.5); } 100% { opacity: 1; transform: none; } }
+.score.won .stars i.on { animation: pulse .6s var(--spring); }
+@keyframes pulse { 40% { transform: scale(1.5); } }
+.record { display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--lamp-deep); }
 /* Ancre */
 .mark { position: absolute; inset: calc(var(--c) * .22); border-radius: 50%; }
 .cell.anchor .mark { border: calc(var(--c) * .04) solid var(--anchor); }
