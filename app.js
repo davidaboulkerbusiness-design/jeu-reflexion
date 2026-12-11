@@ -15,12 +15,34 @@
     restart: '<svg viewBox="0 0 24 24"><path d="M4.500 12a7.500 7.500 0 1 0 2.600-5.700"/><path d="M4 4v5h5"/></svg>',
     hint: '<svg viewBox="0 0 24 24"><path d="M9.500 18h5M10.500 21h3"/><path d="M12 3a6 6 0 0 0-3.800 10.600c.7.600 1 1.300 1.100 2.400h5.400c.1-1.100.4-1.800 1.100-2.400A6 6 0 0 0 12 3z"/></svg>',
     chart: '<svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>',
-    next: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>'
+    next: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
+    share: '<svg viewBox="0 0 24 24"><path d="M12 15V4M8 7.500L12 3.500l4 4"/><path d="M6 11.500H5.500A1.500 1.500 0 0 0 4 13v6a1.500 1.500 0 0 0 1.500 1.500h13A1.500 1.500 0 0 0 20 19v-6a1.500 1.500 0 0 0-1.500-1.500H18"/></svg>'
   };
 
   /* ---------- Sauvegarde ---------- */
-  var save = { best: {}, sound: true, haptics: true, theme: 'auto', motion: 'auto', first: true };
+  var save = { best: {}, sound: true, haptics: true, theme: 'auto', motion: 'auto', first: true,
+    seen: {}, resume: null, daily: { done: {}, last: '', streak: 0, top: 0 }, stats: { moves: 0, hints: 0 } };
   try { var raw = JSON.parse(localStorage.getItem(STORE)); if (raw) for (var k in raw) save[k] = raw[k]; } catch (e) {}
+
+  /* ---------- Défi du jour ----------
+     Un niveau par jour de l'année, le même pour tout le monde, choisi par la date de l'appareil. */
+  var DAILY = window.SillageDaily || [];
+  var MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  var CUM = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];   // année bissextile : le 29 février a son niveau
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function dayKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function dayLabel(d) { return d.getDate() + (d.getDate() === 1 ? 'er' : '') + ' ' + MONTHS[d.getMonth()]; }
+  function dailyLevel() {
+    var d = new Date(), i = CUM[d.getMonth()] + d.getDate() - 1, e = DAILY[i];
+    if (!e) return null;
+    return { id: 'j' + dayKey(d), key: dayKey(d), g: 1 + i % 8, rows: e[0].split('/'), min: e[1], sol: e[2], daily: true, label: dayLabel(d) };
+  }
+  // La série tient tant qu'on a réussi le défi d'aujourd'hui ou celui d'hier.
+  function streak() {
+    var s = save.daily, y = new Date(); y.setDate(y.getDate() - 1);
+    return s.last === dayKey(new Date()) || s.last === dayKey(y) ? s.streak : 0;
+  }
+  function plural(n, one, many) { return n + ' ' + (n > 1 ? many : one); }
   function persist() { try { localStorage.setItem(STORE, JSON.stringify(save)); } catch (e) {} }
   function starsOf(lv) { var b = save.best[lv.id]; return b ? E.stars(b, lv.min) : 0; }
   // On peut avoir jusqu'à trois niveaux d'avance sur ceux qu'on a réussis.
@@ -64,7 +86,7 @@
   Board.prototype.load = function (rows, state, history) {
     this.cancel();
     var L = this.L = E.parse(rows), el = this.el, self = this;
-    this.state = state || L.init; this.history = history || [];
+    this.state = state || L.init; this.history = history || []; this.dirs = [];
     el.innerHTML = ''; this.cells = []; this.stones = [];
     for (var i = 0; i < L.w * L.h; i++) {
       var c = document.createElement('div'), t = L.type[i], cls = 'cell', inner = '<i class="tile"></i>';
@@ -134,7 +156,7 @@
     }
     var ns = E.move(this.L, this.state, dir, true);
     if (!ns) { this.bump(dir); return false; }
-    this.history.push(this.state);
+    this.history.push(this.state); this.dirs.push(dir);
     this.state = { stones: ns.stones, lamps: ns.lamps, broken: ns.broken };
     this.hook('onMove', dir);
     this.animate(ns.paths, dir);
@@ -163,10 +185,20 @@
   };
   Board.prototype.undo = function () {
     if (!this.history.length) return false;
-    this.cancel(); this.state = this.history.pop(); this.render(true); return true;
+    this.cancel(); this.state = this.history.pop(); this.dirs.pop(); this.render(true); return true;
   };
   Board.prototype.reset = function () {
-    this.cancel(); this.state = this.L.init; this.history = []; this.render(true);
+    this.cancel(); this.state = this.L.init; this.history = []; this.dirs = []; this.render(true);
+  };
+  // Rejoue sans animation une suite de gestes enregistrée (reprise d'une partie).
+  Board.prototype.restore = function (dirs) {
+    for (var i = 0; i < dirs.length; i++) {
+      var ns = E.move(this.L, this.state, dirs[i]);
+      if (!ns) break;
+      this.history.push(this.state); this.dirs.push(dirs[i]);
+      this.state = { stones: ns.stones, lamps: ns.lamps, broken: ns.broken };
+    }
+    this.render();
   };
   // Bascule visuelle d'une lanterne, avec son onde.
   Board.prototype.toggleLamp = function (cell) {
@@ -394,6 +426,8 @@
     drawThumbs();
   }
   function drawThumbs() {
+    var cv = document.querySelector('.daily .thumb'), dl = cv && dailyLevel();
+    if (dl) drawThumb(cv, dl, !!save.daily.done[dl.key], palette(cv.parentNode));
     document.querySelectorAll('#chapters .chapter').forEach(function (sec) {
       var pal = palette(sec);
       sec.querySelectorAll('.lv').forEach(function (b) {
@@ -402,17 +436,32 @@
       });
     });
   }
-  // Le bouton principal : reprendre là où l'on en est.
+  // Le bouton principal : reprendre là où l'on en est. Dessous, le défi du jour.
   function renderMain(open) {
-    var done = 0; LEVELS.forEach(function (l) { if (save.best[l.id]) done++; });
-    var html;
-    if (open < 0) html = '<p class="allclear">Les ' + LEVELS.length + ' niveaux sont réussis.</p>';
-    else {
-      var lv = LEVELS[open];
-      html = '<button class="cta" data-level="' + open + '"><span class="cta-main">' + (done ? 'Continuer' : 'Commencer') + '</span>' +
-        '<span class="cta-sub">Niveau ' + lv.id + ' · ' + GROUPS[lv.g - 1].name + '</span>' + ICON.next + '</button>';
+    var done = 0, perfect = 0; LEVELS.forEach(function (l) { if (save.best[l.id]) done++; if (starsOf(l) === 3) perfect++; });
+    var html, r = save.resume, dl = dailyLevel(), ri = -1;
+    if (r && r.moves && typeof r.id === 'number') ri = r.id - 1;
+    function cta(attr, main, sub) { return '<button class="cta" ' + attr + '><span class="cta-main">' + main + '</span><span class="cta-sub">' + sub + '</span>' + ICON.next + '</button>'; }
+    if (ri >= 0 && LEVELS[ri] && unlocked(ri)) {
+      html = cta('data-level="' + ri + '"', 'Reprendre', 'Niveau ' + LEVELS[ri].id + ' · ' + plural(r.moves.length, 'coup joué', 'coups joués'));
+    } else if (open >= 0) {
+      html = cta('data-level="' + open + '"', done ? 'Continuer' : 'Commencer', 'Niveau ' + LEVELS[open].id + ' · ' + GROUPS[LEVELS[open].g - 1].name);
+    } else if (perfect < LEVELS.length) {
+      var t = 0; while (starsOf(LEVELS[t]) === 3) t++;
+      html = cta('data-level="' + t + '"', 'Viser le parfait', 'Niveau ' + LEVELS[t].id + ' · ' + plural(LEVELS.length - perfect, 'niveau à parfaire', 'niveaux à parfaire'));
+    } else html = '<p class="allclear">Les ' + LEVELS.length + ' niveaux sont parfaits.</p>';
+    if (dl) {
+      var got = save.daily.done[dl.key], st = streak();
+      var state = got ? 'Réussi en ' + plural(got, 'coup', 'coups') : (r && r.id === dl.id && r.moves ? 'En cours · ' + plural(r.moves.length, 'coup joué', 'coups joués') : 'Parfait en ' + plural(dl.min, 'coup', 'coups'));
+      html += '<button class="daily' + (got ? ' done' : '') + '" data-act="daily" style="--h:' + HUES[dl.g - 1] + '">' +
+        '<canvas class="thumb" aria-hidden="true"></canvas>' +
+        '<span class="daily-text"><span class="daily-k">Défi du jour</span><span class="daily-d">' + dl.label + '</span><span class="daily-s">' + state +
+        (got ? ' <span class="stars">' + dots(E.stars(got, dl.min)) + '</span>' : '') + '</span></span>' +
+        (st ? '<span class="streak" aria-label="Série de ' + plural(st, 'jour', 'jours') + '"><b>' + st + '</b>' + (st > 1 ? 'jours' : 'jour') + '</span>' : '') + '</button>';
     }
     $('home-main').innerHTML = html;
+    var cv = document.querySelector('.daily .thumb');
+    if (cv) drawThumb(cv, dl, !!save.daily.done[dl.key], palette(cv.parentNode));
   }
   /* Le haut de l'accueil est un petit plateau vivant : une pierre, cinq lanternes.
      Au premier lancement, c'est lui qui apprend le geste ; ensuite il s'allume tout seul. */
@@ -458,7 +507,7 @@
 
   function showHome() {
     game.cancel(); closeSheet(true); stopDemo(); hideHand();
-    cur = -1;
+    cur = -1; level = null;
     $('game').hidden = true; $('home').hidden = false;
     setHue(1);
     heroReset();
@@ -471,7 +520,7 @@
   /* ---------- Partie ---------- */
   var cur = -1, level = null;
   var game = new Board($('board'), {
-    onMove: function () { hideHand(); clearHint(); say(''); counter(); },
+    onMove: function () { hideHand(); clearHint(); say(''); counter(); save.stats.moves++; remember(); },
     onSlide: function (ms, cells) { Sound.slide(ms, cells); },
     onBump: function () { Sound.bump(); Haptic.bump(); },
     onFx: function (kind, cell, n) {
@@ -482,19 +531,28 @@
     onWin: function () { finish(); }
   });
 
-  function startLevel(idx) {
+  // La partie en cours est enregistrée à chaque geste : on la retrouve telle quelle.
+  function remember() {
+    save.resume = level && game.dirs.length && !E.won(game.L, game.state) ? { id: level.id, moves: game.dirs.join('') } : null;
+    persist();
+  }
+  function startLevel(idx) { lastPlayed = idx; play(LEVELS[idx], idx); }
+  function startDaily() { var dl = dailyLevel(); if (dl) play(dl, -1); }
+  function play(lv, idx) {
     closeSheet(true); clearTimeout(heroTimer); hideHand(); hero.cancel();
-    cur = idx; lastPlayed = idx; level = LEVELS[idx];
+    cur = idx; level = lv;
     $('home').hidden = true; $('game').hidden = false;
     setHue(level.g);
-    $('lvl-name').textContent = 'Niveau ' + level.id;
-    $('lvl-group').textContent = GROUPS[level.g - 1].name;
+    $('lvl-name').textContent = level.daily ? level.label : 'Niveau ' + level.id;
+    $('lvl-group').textContent = level.daily ? 'Défi du jour' : GROUPS[level.g - 1].name;
     $('min').textContent = level.min;
     game.load(level.rows);
-    counter(); say(GROUPS[level.g - 1].rule);
+    var r = save.resume, back = r && r.id === level.id && r.moves;
+    if (back) game.restore(r.moves);
+    counter(); say(back ? 'Partie reprise où tu l’avais laissée.' : level.daily ? 'Un seul niveau aujourd’hui, le même pour tout le monde.' : GROUPS[level.g - 1].rule);
     window.scrollTo(0, 0);
     stopDemo();
-    if (!save.seen) save.seen = {};
+    if (level.daily || back) return;
     if (level.g > 1 && !save.seen[level.g]) introduce(level.g);
     else if (level.g <= 2 && (idx % PER) === 0 && !save.best[level.id]) showHand(game, level.sol[0]);
   }
@@ -565,38 +623,70 @@
   }
 
   function swipe(dir) {
-    if (cur < 0 || $('game').hidden || sheetOpen()) return;
+    if (!level || $('game').hidden || sheetOpen()) return;
     game.move(dir);
   }
   function finish() {
-    var n = game.history.length, st = E.stars(n, level.min);
-    var prev = save.best[level.id], record = !!prev && n < prev;
-    if (!prev || n < prev) { save.best[level.id] = n; persist(); }
-    var last = cur === LEVELS.length - 1;
+    var n = game.history.length, st = E.stars(n, level.min), lv = level, wasOpen = firstOpen();
+    var book = lv.daily ? save.daily.done : save.best, key = lv.daily ? lv.key : lv.id;
+    var prev = book[key], record = !!prev && n < prev;
+    if (!prev || n < prev) book[key] = n;
+    if (lv.daily && save.daily.last !== lv.key) {
+      save.daily.streak = streak() + 1; save.daily.last = lv.key;
+      save.daily.top = Math.max(save.daily.top || 0, save.daily.streak);
+    }
+    save.resume = null; persist();
+    var last = lv.daily || cur === LEVELS.length - 1 || !unlocked(cur + 1);
+    var finale = !lv.daily && wasOpen >= 0 && firstOpen() < 0;   // le dernier niveau manquant vient de tomber
+    var extra = lv.daily ? '<br><span class="record">Série de ' + plural(streak(), 'jour', 'jours') + '</span>' : record ? '<br><span class="record">Nouveau record</span>' : '';
     var wave = game.celebrate();
     Sound.win(st); Haptic.win();
     document.querySelector('.score').classList.add('won');
     setTimeout(function () {
-      if (cur < 0 || !E.won(game.L, game.state)) return;
+      if (level !== lv || !E.won(game.L, game.state)) return;
+      if (finale) { showFinale(); return; }
       openSheet(
         '<div class="stars big">' + dots(st) + '</div>' +
-        '<h2 id="sheet-title">' + (st === 3 ? 'Parfait' : 'Niveau réussi') + '</h2>' +
-        '<p class="lead">' + n + (n > 1 ? ' coups' : ' coup') + (st === 3 ? ', le minimum.' : '. Le parfait est en ' + level.min + '.') +
-        (record ? '<br><span class="record">Nouveau record</span>' : '') + '</p>' +
+        '<h2 id="sheet-title">' + (st === 3 ? 'Parfait' : lv.daily ? 'Défi réussi' : 'Niveau réussi') + '</h2>' +
+        '<p class="lead">' + plural(n, 'coup', 'coups') + (st === 3 ? ', le minimum.' : '. Le parfait est en ' + lv.min + '.') + extra + '</p>' +
         '<div class="row"><button class="btn square" data-act="restart" aria-label="Rejouer">' + ICON.restart + '</button>' +
-        '<button class="btn primary" data-act="next" autofocus>' + (last ? 'Niveaux' : 'Suivant') + '</button></div>',
+        '<button class="btn square" data-act="share" aria-label="Partager">' + ICON.share + '</button>' +
+        '<button class="btn primary" data-act="next" autofocus>' + (last ? 'Accueil' : 'Suivant') + '</button></div>',
         { soft: true, kind: 'win', onClose: function () { game.reset(); counter(); } });
     }, calm() ? 250 : 520 + wave);
   }
   function undo() {
     if (sheetOpen()) return;
     clearHint();
-    if (game.undo()) { Sound.undo(); counter(); say(''); }
+    if (game.undo()) { Sound.undo(); counter(); say(''); remember(); }
   }
   function restart() {
     clearHint(); closeSheet(true);
     if (game.history.length || E.won(game.L, game.state)) { game.reset(); Sound.undo(); }
-    counter(); say('');
+    counter(); say(''); remember();
+  }
+  /* Partage : un texte seul, sans lien, par la feuille de partage du téléphone ou le presse-papiers. */
+  function share(btn) {
+    if (!level) return;
+    var n = game.history.length, st = E.stars(n, level.min);
+    var text = 'Sillage · ' + (level.daily ? 'Défi du ' + level.label : 'Niveau ' + level.id) + ' · ' + plural(n, 'coup', 'coups') +
+      ' (parfait : ' + level.min + ') ' + '●●●'.slice(0, st) + '○○○'.slice(0, 3 - st);
+    function copied(ok) { if (btn) { btn.classList.add('ok'); btn.setAttribute('aria-label', ok ? 'Copié' : 'Partage impossible'); } announce(ok ? 'Résultat copié.' : 'Partage impossible sur cet appareil.'); }
+    if (navigator.share) { navigator.share({ text: text }).catch(function () {}); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { copied(true); }, function () { copied(false); });
+    else copied(false);
+  }
+  function announce(t) { var l = $('live'); l.textContent = ''; setTimeout(function () { l.textContent = t; }, 30); }
+  /* La vraie fin : le dernier niveau manquant vient d'être réussi. */
+  function showFinale() {
+    var stars = 0; LEVELS.forEach(function (l) { stars += starsOf(l); });
+    var left = LEVELS.length * 3 - stars;
+    openSheet('<p class="eyebrow">Fin</p><h2 id="sheet-title">Tout est allumé</h2>' +
+      '<div class="finale" aria-hidden="true">' + new Array(GROUPS.length + 1).join('<i></i>') + '</div>' +
+      '<p class="lead">Les ' + LEVELS.length + ' niveaux sont réussis, en ' + stars + ' étoiles sur ' + LEVELS.length * 3 + '.<br>' +
+      (left ? 'Il en reste ' + left + ' à gagner, et un défi nouveau chaque jour.' : 'Rien ne manque. Il reste un défi nouveau chaque jour.') + '</p>' +
+      '<div class="row"><button class="btn primary" data-act="home" autofocus>Accueil</button></div>',
+      { kind: 'finale', onClose: function () { game.reset(); counter(); } });
   }
   function hint() {
     if (sheetOpen()) return;
@@ -604,12 +694,13 @@
     var res = E.solve(game.L, game.state, 300000);
     if (!res || !res.moves) { say('Impasse. Annule un coup ou recommence.'); return; }
     var dir = res.moves[0], names = { U: 'vers le haut', D: 'vers le bas', L: 'vers la gauche', R: 'vers la droite' };
+    save.stats.hints++; persist();
     say('Indice : glisse ' + names[dir] + '. Encore ' + res.moves.length + (res.moves.length > 1 ? ' coups.' : ' coup.'));
     Sound.hint(); ghost(dir);
   }
   function next() {
     closeSheet(true);
-    if (cur < LEVELS.length - 1 && unlocked(cur + 1)) startLevel(cur + 1); else showHome();
+    if (level && !level.daily && cur < LEVELS.length - 1 && unlocked(cur + 1)) startLevel(cur + 1); else showHome();
   }
 
   function openSettings() {
@@ -630,6 +721,8 @@
       case 'restart': restart(); break;
       case 'hint': hint(); break;
       case 'next': next(); break;
+      case 'daily': Sound.tap(); startDaily(); break;
+      case 'share': share(b); break;
       case 'settings': openSettings(); break;
       case 'close-sheet': closeSheet(); break;
       case 'sound': save.sound = !save.sound; persist(); applyFeel(); if (save.sound) Sound.tap(); openSettings(); break;
@@ -703,5 +796,5 @@
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
-  window.__sillage = { game: game, save: save, get level() { return cur; } };
+  window.__sillage = { game: game, save: save, get level() { return level; } };
 })();
