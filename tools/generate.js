@@ -239,7 +239,15 @@ function goodStarts(L, m) {
   return n;
 }
 
-function build(c, seed, budget) {
+// Part des éléments placés au même endroit dans deux plateaux de même taille.
+function alike(ra, rb) {
+  const a = ra.join(''), b = rb.join('');
+  if (a.length !== b.length || ra.length !== rb.length) return 0;
+  let same = 0;
+  for (let k = 0; k < a.length; k++) if (a[k] === b[k] && a[k] !== '.') same++;
+  return same / Math.max(a.replace(/\./g, '').length, b.replace(/\./g, '').length);
+}
+function build(c, seed, budget, avoid) {
   const r = rng(seed), t0 = Date.now();
   let best = null, tries = 0;
   while (Date.now() - t0 < budget) {
@@ -253,6 +261,9 @@ function build(c, seed, budget) {
     if (!res || !res.moves) continue;
     const m = res.moves.length;
     if (m > c.min[1] || m < c.min[0] - 2) continue;
+    // Deux niveaux d'un même chapitre ne se résolvent jamais par la même suite de gestes.
+    if (avoid && avoid.has(res.moves)) continue;
+    if (avoid && avoid.rows && avoid.rows.some((p) => alike(p, cand.rows) >= 0.5)) continue;
     const a = analyse(L, res.moves);
     let ok = true;
     for (const k in c.need) if (a[k] < c.need[k]) ok = false;
@@ -276,8 +287,11 @@ function runChapter(ci) {
     const L = E.parse(INTROS[ci + 1]), res = E.solve(L);
     out.push({ rows: INTROS[ci + 1], min: res.moves.length, sol: res.moves, intro: true });
   }
+  const avoid = new Set(out.map((o) => o.sol));
+  avoid.rows = out.map((o) => o.rows);
   CHAPTERS[ci].forEach((c, si) => {
-    const b = build(c, Math.imul(ci * 40 + si + 1, 2654435761) ^ 0x2f6b1d, ci >= 3 ? 14000 : 8000);
+    const b = build(c, Math.imul(ci * 40 + si + 1, 2654435761) ^ 0x2f6b1d, ci >= 3 ? 14000 : 8000, avoid);
+    avoid.add(b.sol); avoid.rows.push(b.rows);
     console.log(`chapitre ${ci + 1} marche ${si + 1} : ${b.min} coups (visé ${c.min}) sym ${b.sym} états ${b.states} essais ${b.tries}`);
     out.push({ rows: b.rows, min: b.min, sol: b.sol });
   });
@@ -314,7 +328,7 @@ function assemble() {
     { name: 'Allumer', rule: 'Glisse. La pierre file tout droit et allume les lanternes qu\\u2019elle traverse.' },
     { name: 'Murs', rule: 'Un mur arrête la pierre. Repasser sur une lanterne l\\u2019éteint.' },
     { name: 'Braises', rule: 'Certaines lanternes brillent déjà. Évite-les, ou traverse-les deux fois.' },
-    { name: 'Ancres', rule: 'Une ancre retient la pierre : elle s\\u2019y arrête toujours.' },
+    { name: 'Ancres', rule: 'Une ancre retient la pierre\\u00a0: elle s\\u2019y arrête toujours.' },
     { name: 'Portails', rule: 'Un portail avale la pierre et la relâche par son jumeau, sans la ralentir.' },
     { name: 'Verre', rule: 'Le verre ne supporte qu\\u2019un passage. Ensuite, c\\u2019est un trou.' },
     { name: 'Duo', rule: 'Deux pierres, un seul geste. Elles glissent ensemble et se bloquent l\\u2019une l\\u2019autre.' },
